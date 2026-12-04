@@ -1,0 +1,436 @@
+{% extends "base.html" %}
+{% block title %}Card Holders Fee Schedule &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}CARD HOLDERS FEE SCHEDULE{% endblock %}
+{% block crumb %}Upload &rarr; Review &rarr; Process{% endblock %}
+{% block content %}
+  <p class="page-sub">Annual fee schedules, one row per card holder and fee type.</p>
+
+  <div class="panel">
+    <form method="post" enctype="multipart/form-data">
+      <div class="row">
+        <div class="field">
+          <label for="file">Upload a schedule (CSV or Excel)</label>
+          <div class="field-inline">
+            <input type="file" id="file" name="file" accept=".csv,.xlsx,.xlsm">
+            <button class="btn btn--primary" type="submit" name="action" value="upload"
+                    id="btnUpload">Load this file</button>
+          </div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn {% if store.source_key == 'workbook' %}is-current{% endif %}"
+                type="submit" name="action" value="sample"
+                title="Load a single card holder's 3 years card journey with different scenarios">
+          Load Single Card Holder Data</button>
+        <button class="btn {% if store.source_key == 'lost' %}is-current{% endif %}"
+                type="submit" name="action" value="samplelost"
+                data-tip="One card holder&rsquo;s journey through a reported loss: two annual fees paid, the card suspended, a new plastic created 20 November 2026 and activated 1 December 2026, then the annual fee resuming on 5 March 2027.">
+          Load Card Lost Scenario</button>
+        <button class="btn {% if store.source_key == 'mixed' %}is-current{% endif %}"
+                type="submit" name="action" value="samplemixed"
+                data-tip="Twelve card holders in every state at once: five on a routine cycle, one awaiting its first fee on activation, two reported lost and suspended, and four terminated - damaged, expired, renewed but not yet activated, and one closed.">
+          Load Mixed Scenario Data</button>
+        <button class="btn {% if store.source_key == 'multi' %}is-current{% endif %}"
+                type="submit" name="action" value="sample12"
+                title="Load several card holders across five products, for a full scheduler run">
+          Load Multiple Card Holder Data</button>
+        <button class="btn {% if last_action == 'reset' %}is-held{% endif %}"
+                type="submit" name="action" value="reset"
+                title="Keep only the first record so the engine can replay the whole scenario">
+          Reset to opening record</button>
+        <a class="btn" href="/download/schedule.csv">Download CSV</a>
+      </div>
+    </form>
+    <p class="hint">Current source: <b>{{ store.source_name or 'none' }}</b> &middot;
+       {{ rows|length }} rows &middot; {{ columns|length }} columns</p>
+  </div>
+
+  {% if upgrades %}
+    <div class="note">
+      {% for up in upgrades %}
+        <div><b>{{ up.holder }}</b> carries {{ up.a }}:
+          {{ up.from }} &rarr; {{ up.to }}, asked for {{ up.requested }}. It settles at
+          end of day on <b>{{ up.due }}</b> &mdash; the unused months of the
+          {{ up.from }} year are refunded first, then the {{ up.to }} annual fee is
+          deducted, whichever way the move went.
+          <a href="/engine.html?proc_date={{ up.due_iso }}">Open the engine on
+          {{ up.due }}</a> to see it before it is taken.</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th class="slno" title="Serial number - the row's position in this list">SL No.</th>
+        {% for c in columns %}
+          <th title="{{ c }}">{{ c|short }}{% if c == due_col %}<span class="colsort"
+              ><a class="colsort__btn {% if sort == 'due_asc' %}is-on{% endif %}"
+                  href="/schedule.html?sort=due_asc"
+                  title="Earliest first" aria-label="Sort earliest first">&#9650;</a
+              ><a class="colsort__btn {% if sort == 'due_desc' %}is-on{% endif %}"
+                  href="/schedule.html?sort=due_desc"
+                  title="Latest first" aria-label="Sort latest first">&#9660;</a
+              ></span>{% endif %}</th>
+        {% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for index, row in listed %}
+          <tr>
+            <td class="slno">{{ loop.index }}</td>
+            {% for c in columns %}<td>{{ row.get(c, '') }}</td>{% endfor %}
+          </tr>
+        {% else %}
+          <tr><td colspan="{{ columns|length + 1 }}">No schedule rows loaded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+
+  {% set plastic_note %}{% if catalogue_on %}Each product sets its own: {% for name, pr in catalogue.items() %}{{ name }} {{ currency }} {{ pr.replacement_fee|money }}{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}It is {{ currency }} {{ replacement_fee|money }} for every card, from Configuration.{% endif %}{% endset %}
+  <h3 class="h3--tipped"><span class="tip tip--wide" tabindex="0"
+        data-tip="The CMS event, not a fee rule: a new plastic is created, so the expiry and activation dates move while the anniversary date stays put.&#10;The scheduler then takes the plastic card fee at end of day on the issue date, once, and leaves the annual fee&rsquo;s due dates alone - the next due date moves only when an annual fee is actually collected.&#10;{{ plastic_note }}"
+        >Register a replacement or renewed card</span></h3>
+  <div class="panel">
+    <form method="post">
+      <div class="row">
+        <div class="field">
+          <label for="row">Card</label>
+          <select id="row" name="row">
+            {% for card in cards %}
+              <option value="{{ card.index }}" data-created="{{ card.created }}"
+                      data-activated="{{ card.activated }}" data-expiry="{{ card.expiry }}"
+                      data-validity="{{ card.validity }}" data-status="{{ card.status }}"
+                >{{ card.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="old_status" data-tip="What the card holder fee schedule says this card is right now. It is read from the selected card and cannot be typed over - it is the state you are moving away from.">Old card status</label>
+          <input type="text" id="old_status" readonly tabindex="-1"
+                 class="readonly" value="">
+        </div>
+        <div class="field">
+          <label for="status" data-tip="The state the card moves to. Record replacement writes it along with the new plastic&rsquo;s dates; Update card status only changes the state and leaves every date alone.">New card status</label>
+          <select id="status" name="status">
+            {% for name in statuses %}
+              <option value="{{ name }}">{{ name }}</option>
+            {% endfor %}
+          </select>
+          <p class="hint" id="statusNote" style="margin:4px 0 0"></p>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="created" data-tip="The day the new plastic is issued by the CMS. The replacement fee falls due at end of day on this date, whether or not the holder has activated the card yet.">Created / issued on</label>
+          <input type="date" id="created" name="created">
+          <p class="hint" id="createdNote" style="margin:4px 0 0"></p></div>
+        <div class="field"><label for="activated">Activated on</label>
+          <input type="date" id="activated" name="activated">
+          <p class="hint" id="activatedNote" style="margin:4px 0 0"></p></div>
+        <div class="field"><label for="new_expiry">New expiry date</label>
+          <input type="date" id="new_expiry" name="new_expiry">
+          <p class="hint" id="expiryNote" style="margin:4px 0 0"></p></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn--primary" type="submit" name="action" value="replacement"
+                data-tip="The CMS issues a new plastic: writes the issue date, the new expiry and the status, keeps the anniversary, and puts the plastic card fee in the engine&rsquo;s path for end of day on the issue date. The next due date does not move - only a collected annual fee moves that.">
+          Record replacement</button>
+        <button class="btn" type="submit" name="action" value="status" formnovalidate
+                data-tip="Move the card between states without issuing a plastic - lost marked to Active, Active to Terminated, and so on. The schedule list, the engine and the deduction list all read the new state on the next run.">
+          Update card status only</button>
+      </div>
+    </form>
+  </div>
+
+  <h3 class="h3--tipped"><span class="tip tip--wide" tabindex="0"
+        data-tip="A card holder who moves to a different product keeps the card holder relationship but not the card: a new plastic is personalised, so the anniversary, the expiry and the activation date all move, and the fee becomes the new product&rsquo;s fee.&#10;Up or down makes no difference to any of it. Platinum to Signature is an upgrade, Signature to Platinum a downgrade, and both settle in the same order on the same day.&#10;The move settles on the billing-cycle day of the new anniversary month - an anniversary of 2 January with cycle day 5 settles on 5 January. At end of day on that date the unused months of the old product&rsquo;s year are refunded first, and only then is the new product&rsquo;s annual fee deducted for the year ahead.&#10;The unused months are counted from the month the move settles through the month the paid year runs out: a year paid to 4 March, moved on 5 January, leaves January, February and March - 3 of 12 months, so a quarter of what was paid goes back. A Signature year paid at 12,000 gives 1,000 a month, so those 3 months come back as 3,000.&#10;A product move is not a card in its first year, so the waiver years do not start again: the new product is charged in full."
+        >Register a product upgrade or downgrade</span></h3>
+  <div class="panel">
+    <form method="post">
+      <div class="row">
+        <div class="field">
+          <label for="up_row">Card</label>
+          <select id="up_row" name="row">
+            {% for card in cards %}
+              <option value="{{ card.index }}" data-product="{{ card.product }}"
+                      data-anniversary="{{ card.anniversary }}"
+                      data-activated="{{ card.activated }}"
+                      data-billing="{{ card.billing }}"
+                      data-paidthrough="{{ card.paid_through }}"
+                      data-pending="{{ card.upgraded_from }}"
+                >{{ card.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="up_old" data-tip="The product the card is priced from today. It is read from the selected card; the unused part of this product&rsquo;s paid year is what comes back on the move.">Current product</label>
+          <input type="text" id="up_old" readonly tabindex="-1" class="readonly" value="">
+        </div>
+        <div class="field">
+          <label for="up_product" data-tip="The product the card holder moves to, higher or lower than the one the card is on. Its own annual fee, VAT treatment and plastic fee are what the card is priced from after the move - whatever Configuration holds for it.">Move to product</label>
+          <select id="up_product" name="product">
+            {% for name in products %}
+              <option value="{{ name }}">{{ name }}{% if catalogue_on and name in catalogue %} &middot; {{ currency }} {{ catalogue[name].annual_fee|money }}{% endif %}</option>
+            {% endfor %}
+          </select>
+          <p class="hint" id="up_productNote" style="margin:4px 0 0"></p>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="up_requested" data-tip="The day the card holder asked for the move, up or down. It is kept on the row as the Product Upgrade date and travels onto the deduction record; it does not decide when the fee moves - the billing-cycle day of the new anniversary does.">Move requested on</label>
+          <input type="date" id="up_requested" name="requested"></div>
+        <div class="field"><label for="up_anniversary" data-tip="The anniversary the re-issued card runs from. Everything else follows it: the expiry, the billing-cycle day the new fee falls on, and the year the new product&rsquo;s fee buys.">New anniversary date</label>
+          <input type="date" id="up_anniversary" name="anniversary">
+          <p class="hint" id="up_dueNote" style="margin:4px 0 0"></p></div>
+        <div class="field"><label for="up_activated" data-tip="The day the holder activated the re-issued plastic. A product move does not wait on it, up or down: the card is already in force, so the new product is billed from its anniversary either way.">Activated on</label>
+          <input type="date" id="up_activated" name="activated"></div>
+        <div class="field"><label for="up_expiry" data-tip="When the re-issued card expires: the new product&rsquo;s validity in years from the new anniversary, to the end of that month. Type over it where the card states its own.">New expiry date</label>
+          <input type="date" id="up_expiry" name="new_expiry">
+          <p class="hint" id="up_expiryNote" style="margin:4px 0 0"></p></div>
+      </div>
+      <p class="hint" id="up_refundNote" style="margin:0 0 10px"></p>
+      <div class="btn-row">
+        <button class="btn btn--primary" type="submit" name="action" value="upgrade"
+                data-tip="Writes the new product, anniversary, expiry and activation date onto the card, moves the next due date to the billing-cycle day of the new anniversary month, and records which product the card came from. The engine then refunds the unused months of the old fee at EOD on that date and deducts the new product&rsquo;s annual fee after it, in that order - the same for an upgrade and for a downgrade.">
+          Record product move</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    /* The product move: the card's own product and dates open the form, and
+       the unused months are counted the moment a new anniversary is given.
+       Which way the move goes is read from what each product costs, so the
+       note says upgrade or downgrade in the same words the engine will. */
+    (function () {
+      var pick = document.getElementById("up_row");
+      if (!pick) return;
+      var oldProduct = document.getElementById("up_old");
+      var product = document.getElementById("up_product");
+      var anniversary = document.getElementById("up_anniversary");
+      var activated = document.getElementById("up_activated");
+      var expiry = document.getElementById("up_expiry");
+      var dueNote = document.getElementById("up_dueNote");
+      var expiryNote = document.getElementById("up_expiryNote");
+      var refundNote = document.getElementById("up_refundNote");
+      var productNote = document.getElementById("up_productNote");
+      var validity = {{ validity_years|tojson }};
+      var ranks = {{ product_ranks|tojson }};
+
+      /* Up, down, or across - named from what a year of each product is worth. */
+      function moveWords(was, now) {
+        var a = ranks[was], b = ranks[now];
+        if (a === undefined || b === undefined || a === b) {
+          return { label: "Product change", noun: "product change" };
+        }
+        return b > a ? { label: "Product upgrade", noun: "upgrade" }
+                     : { label: "Product downgrade", noun: "downgrade" };
+      }
+
+      function iso(d) {
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")
+          + "-" + String(d.getDate()).padStart(2, "0");
+      }
+
+      function asDate(value) {
+        if (!value) return null;
+        var p = value.split("-");
+        return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      }
+
+      function nice(d) {
+        return d.toDateString().slice(4);
+      }
+
+      /* The billing-cycle day of the anniversary month, never before the
+         anniversary itself - the day the upgraded product first falls due. */
+      function settlesOn(anniv, day) {
+        var last = new Date(anniv.getFullYear(), anniv.getMonth() + 1, 0).getDate();
+        var candidate = new Date(anniv.getFullYear(), anniv.getMonth(), Math.min(day, last));
+        if (candidate >= anniv) return candidate;
+        last = new Date(anniv.getFullYear() + 1, anniv.getMonth() + 1, 0).getDate();
+        return new Date(anniv.getFullYear() + 1, anniv.getMonth(), Math.min(day, last));
+      }
+
+      function describe() {
+        var opt = pick.options[pick.selectedIndex];
+        if (!opt) return;
+        var anniv = asDate(anniversary.value);
+        var day = parseInt(opt.getAttribute("data-billing"), 10) || 1;
+        var was = oldProduct.value;
+        var years = validity[product.value] || 0;
+
+        var words = moveWords(was, product.value);
+        productNote.textContent = (was && product.value === was)
+          ? "Same product - a move has to name a different one."
+          : was + " → " + product.value + " · " + words.label;
+
+        if (!anniv) {
+          dueNote.textContent = "Give the anniversary the re-issued card runs from.";
+          refundNote.textContent = "";
+          expiryNote.textContent = "";
+          return;
+        }
+
+        var due = settlesOn(anniv, day);
+        dueNote.textContent = "Billing cycle day " + day + " - the " + product.value
+          + " fee first falls due " + nice(due) + ".";
+
+        if (years) {
+          var end = new Date(anniv.getFullYear() + years, anniv.getMonth() + 1, 0);
+          expiry.value = iso(end);
+          expiryNote.textContent = years + " year" + (years === 1 ? "" : "s")
+            + " from the new anniversary, to the end of that month.";
+        }
+
+        var through = asDate(opt.getAttribute("data-paidthrough"));
+        if (!through) {
+          refundNote.textContent = "This card has paid no annual fee yet, so there is "
+            + "nothing unused to refund: only the " + product.value
+            + " annual fee is deducted.";
+          return;
+        }
+        var months = (through.getFullYear() - due.getFullYear()) * 12
+          + (through.getMonth() - due.getMonth()) + 1;
+        months = Math.max(0, Math.min(12, months));
+        refundNote.textContent = months
+          ? ("At EOD " + nice(due) + ": " + months + " of 12 month(s) of the " + was
+             + " year are unused (through " + nice(through) + "), so " + months
+             + "/12 of what was paid is refunded first, and the " + product.value
+             + " annual fee is deducted after it.")
+          : ("The " + was + " year paid for has already run out, so nothing is refunded: "
+             + "only the " + product.value + " annual fee is deducted.");
+      }
+
+      function fill() {
+        var opt = pick.options[pick.selectedIndex];
+        if (!opt) return;
+        oldProduct.value = opt.getAttribute("data-product") || "";
+        anniversary.value = "";
+        activated.value = opt.getAttribute("data-activated") || "";
+        expiry.value = "";
+        /* Open on a product that is not the card's own, so the form never
+           starts on a move that cannot be made. */
+        for (var i = 0; i < product.options.length; i += 1) {
+          if (product.options[i].value !== oldProduct.value) {
+            product.selectedIndex = i;
+            break;
+          }
+        }
+        describe();
+      }
+
+      pick.addEventListener("change", fill);
+      product.addEventListener("change", describe);
+      anniversary.addEventListener("change", describe);
+      fill();
+    })();
+  </script>
+
+  {% if store.card_events %}
+    <div class="panel panel--events">
+      <p class="hint" style="margin:0 0 6px"><b>Card events recorded on this data set</b>
+        &middot; kept through a refresh, because a reported loss is not engine output.</p>
+      <ol class="events">
+        {% for event in store.card_events %}<li>{{ event }}</li>{% endfor %}
+      </ol>
+    </div>
+  {% endif %}
+
+  <script>
+    /* Choosing a card fills the three date fields from that card's own record,
+       so the dates already on the sheet are the starting point. Typing over
+       them is still how you register a new plastic. */
+    (function () {
+      var pick = document.getElementById("row");
+      if (!pick) return;
+      var created = document.getElementById("created");
+      var activated = document.getElementById("activated");
+      var expiry = document.getElementById("new_expiry");
+      var note = document.getElementById("createdNote");
+      var oldStatus = document.getElementById("old_status");
+      var status = document.getElementById("status");
+      var statusNote = document.getElementById("statusNote");
+
+      var expiryNote = document.getElementById("expiryNote");
+
+      var activatedNote = document.getElementById("activatedNote");
+
+      /* The new status opens on the card's own, so submitting without touching
+         it changes nothing. The note names the move the moment it is a move. */
+      function describeStatus() {
+        var was = oldStatus.value;
+        statusNote.textContent = (!was || status.value === was)
+          ? "Same as now - no state change."
+          : was + " → " + status.value;
+
+        /* An inactive card is one that has been issued and not yet used, so it
+           carries no activation date: the field is emptied and put out of reach
+           until the card is moved to Active. */
+        var inactive = status.value === "Inactive";
+        var opt = pick.options[pick.selectedIndex];
+        activated.disabled = inactive;
+        if (inactive) {
+          activated.value = "";
+        } else if (!activated.value && opt) {
+          activated.value = opt.getAttribute("data-activated") || "";
+        }
+        activatedNote.textContent = inactive
+          ? "An inactive card has no activation date. Set it when you move the card to Active."
+          : "Carried with either button: activating a card is what reinstates it.";
+      }
+
+      function validity() {
+        var opt = pick.options[pick.selectedIndex];
+        return opt ? parseInt(opt.getAttribute("data-validity"), 10) || 0 : 0;
+      }
+
+      /* A card runs for its validity in years and then to the end of that
+         month: created 5 Nov 2026, six years of validity, expires 30 Nov 2032. */
+      function deriveExpiry() {
+        var years = validity();
+        if (!created.value || !years) { expiryNote.textContent = ""; return; }
+        var parts = created.value.split("-");
+        var end = new Date(Number(parts[0]) + years, Number(parts[1]), 0);
+        var iso = end.getFullYear() + "-"
+          + String(end.getMonth() + 1).padStart(2, "0") + "-"
+          + String(end.getDate()).padStart(2, "0");
+        expiry.value = iso;
+        expiryNote.textContent = years + " year" + (years === 1 ? "" : "s")
+          + " from creation, to the end of that month.";
+      }
+
+      function fill() {
+        var opt = pick.options[pick.selectedIndex];
+        if (!opt) return;
+        created.value = opt.getAttribute("data-created") || "";
+        activated.value = opt.getAttribute("data-activated") || "";
+        expiry.value = opt.getAttribute("data-expiry") || "";
+        oldStatus.value = opt.getAttribute("data-status") || "";
+        /* Open the new status on the card's own, so a status is never changed
+           by accident just because the list happened to open on something. */
+        if (oldStatus.value) {
+          for (var i = 0; i < status.options.length; i += 1) {
+            if (status.options[i].value === oldStatus.value) { status.selectedIndex = i; break; }
+          }
+        }
+        describeStatus();
+        note.textContent = created.value
+          ? "This card already carries that replacement date. Change it only for a new plastic."
+          : "This card has no replacement date yet.";
+        if (created.value) deriveExpiry();
+      }
+
+      pick.addEventListener("change", fill);
+      status.addEventListener("change", describeStatus);
+      created.addEventListener("change", deriveExpiry);
+      fill();
+    })();
+  </script>
+
+  {% if store.schedule_notes %}
+    <h3>Scenario notes carried in the sheet</h3>
+    {% for note in store.schedule_notes %}<div class="note">{{ note }}</div>{% endfor %}
+  {% endif %}
+{% endblock %}

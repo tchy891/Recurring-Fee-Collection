@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in &middot; Annual Fee Recurring Engine</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+<script>
+  /* the look chosen inside the app, applied before first paint */
+  (function () {
+    var css = null;
+    try { css = localStorage.getItem("rfcAppearance"); } catch (e) { /* storage blocked */ }
+    if (!css) return;
+    var tag = document.createElement("style");
+    tag.id = "rfcAppearance";
+    tag.textContent = css;
+    document.head.appendChild(tag);
+  })();
+</script>
+<script>
+  /* set the theme before first paint so there is no flash of the wrong one */
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem("rfcTheme"); } catch (e) { /* storage blocked */ }
+    var dark = saved ? saved === "dark"
+      : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  })();
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%235B3F94'/><rect x='6.5' y='8.5' width='19' height='15' rx='3' fill='none' stroke='white' stroke-width='2'/><path d='M6.5 13h19' stroke='white' stroke-width='2'/><rect x='10' y='16' width='12' height='4.6' rx='1.3' fill='white'/></svg>">
+</head>
+<body class="gate">
+
+<main class="gate__wrap">
+
+  <!-- the pitch, on the left -->
+  <section class="gate__pitch">
+    <div class="gate__brand">
+      <span class="gate__badge">
+        <svg viewBox="0 0 32 32" width="22" height="22" fill="none" stroke="#fff"
+             stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <rect x="4" y="6" width="24" height="20" rx="4"/><path d="M4 12h24"/>
+          <rect x="9" y="16" width="14" height="5.5" rx="1.6" fill="#fff" stroke="none"/>
+        </svg>
+      </span>
+      <span>
+        <b>ANNUAL FEE</b>
+        <i>recurring engine</i>
+      </span>
+    </div>
+
+    <h1 class="gate__head"><span>Collect Recurring Fees</span><br>
+      <em>without the spreadsheet.</em></h1>
+    <p class="gate__sub">
+      Every card holder, every due date, every deduction - from one screen, with the history kept.
+    </p>
+
+    <ul class="gate__points">
+      <li>
+        <!-- a calendar with the due day marked -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3.2" y="5" width="17.6" height="16" rx="2.6"/><path d="M3.2 9.6h17.6"/>
+          <path d="M8 3.2v3.4M16 3.2v3.4"/><circle cx="12" cy="15" r="1.9" fill="currentColor"/>
+        </svg>
+        <span><b>Due dates tracked</b>, cycle after cycle</span>
+      </li>
+      <li>
+        <!-- a percent mark: the waiver and the VAT -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 5L5 19"/><circle cx="7.6" cy="7.6" r="2.6"/><circle cx="16.4" cy="16.4" r="2.6"/>
+        </svg>
+        <span><b>Waiver and VAT</b> applied to the rule</span>
+      </li>
+      <li>
+        <!-- a saved record, ticked -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3.2H6.4A2.2 2.2 0 0 0 4.2 5.4v13.2a2.2 2.2 0 0 0 2.2 2.2h11.2a2.2 2.2 0 0 0 2.2-2.2V9z"/>
+          <path d="M14 3.2V9h5.8"/><path d="M8.6 15.2l2 2 4-4.2"/>
+        </svg>
+        <span><b>Every deduction recorded</b>, nothing retyped</span>
+      </li>
+    </ul>
+  </section>
+
+  <!-- the door, on the right -->
+  <section class="gate__card">
+    {% if tab == 'signup' %}
+      <h2 class="gate__welcome">Create your account</h2>
+      <p class="gate__line">Register to run the recurring fee engine.</p>
+    {% else %}
+      <h2 class="gate__welcome">Welcome back</h2>
+      <p class="gate__line">Log in to manage fee schedules and deductions.</p>
+    {% endif %}
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="flash {% if category == 'error' %}error{% else %}ok{% endif %}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    {% if public_mode %}
+      <div class="warn">This instance is on a public URL. Shared demo logins are switched off
+        &mdash; create your own account.</div>
+      {% if stale_accounts %}
+        <div class="danger">Still on the shipped demo password:
+          <b>{{ stale_accounts|join(', ') }}</b>.</div>
+      {% endif %}
+    {% endif %}
+
+    <div class="gate__tabs">
+      <a class="gate__tab {% if tab != 'signup' %}is-on{% endif %}" href="/login.html">Sign in</a>
+      <a class="gate__tab {% if tab == 'signup' %}is-on{% endif %}" href="/signup.html">Create account</a>
+    </div>
+
+    {% if tab == 'signup' %}
+      <form class="gate__form" method="post" action="/signup.html">
+        <label class="gate__field">
+          <span>Full name</span>
+          <input name="full_name" placeholder="Badrun Nahar" spellcheck="false" required>
+        </label>
+        <label class="gate__field">
+          <span>Username</span>
+          <input name="username" placeholder="3-32 characters" autocomplete="username"
+                 spellcheck="false" required>
+        </label>
+        <label class="gate__field">
+          <span>Password</span>
+          <input name="password" type="password" autocomplete="new-password"
+                 minlength="{{ min_password|default(8) }}" required>
+        </label>
+        <label class="gate__field">
+          <span>Confirm password</span>
+          <input name="confirm" type="password" autocomplete="new-password" required>
+        </label>
+        <div class="check">
+          <input type="checkbox" id="agreed" name="agreed">
+          <label for="agreed">This is an internal tool and I will not load live card data into it.</label>
+        </div>
+        <button class="btn btn--primary gate__go" type="submit">Create account</button>
+      </form>
+    {% else %}
+      <form class="gate__form" method="post"
+            action="/login.html{% if request.args.get('next') %}?next={{ request.args.get('next') }}{% endif %}">
+        <label class="gate__field">
+          <span>Username</span>
+          <input name="username" autocomplete="username" spellcheck="false" autofocus required>
+        </label>
+        <label class="gate__field">
+          <span>Password</span>
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="btn btn--primary gate__go" type="submit">Sign in</button>
+      </form>
+    {% endif %}
+
+  </section>
+
+</main>
+</body>
+</html>

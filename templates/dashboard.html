@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Dashboard &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}DASHBOARD{% endblock %}
+{% block crumb %}Overview of schedules, collections and what runs next{% endblock %}
+{% block body_class %}glass{% endblock %}
+{% block content %}
+  <p class="page-sub">Annual fee recurring engine for card holder fee schedules.</p>
+
+  <div class="metrics">
+    <div class="metric"><div class="label">Fee schedules</div>
+      <div class="value">{{ store.schedule|length }}</div></div>
+    <div class="metric"><div class="label">Collected ({{ currency }})</div>
+      <div class="value">{{ collected|money }}</div></div>
+    <div class="metric"><div class="label">Deduction records</div>
+      <div class="value">{{ store.deductions|length }}</div></div>
+    {% if refunded %}
+      <div class="metric"><div class="label">Refunded on product moves ({{ currency }})</div>
+        <div class="value">&minus; {{ refunded|money }}</div></div>
+    {% endif %}
+    <div class="metric"><div class="label">Next action</div>
+      <div class="value" style="font-size:17px">{{ next_action or '&mdash;'|safe }}</div></div>
+  </div>
+
+  {% if upgrades %}
+    <div class="note">
+      {% for up in upgrades %}
+        <div><b>{{ up.holder }}</b> is on {{ up.a }}: {{ up.from }} &rarr;
+          {{ up.to }}, asked for {{ up.requested }}. On
+          <a href="/engine.html?proc_date={{ up.due_iso }}"><b>{{ up.due }}</b></a> at end
+          of day the unused months of the {{ up.from }} year are refunded first, and the
+          {{ up.to }} annual fee is deducted after it &mdash; an upgrade and a downgrade
+          settle alike.</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="cards">
+    <div class="card">
+      <h4><a href="/schedule.html">Card Holders Fee Schedule</a></h4>
+      <p>Upload a CSV or Excel sheet of annual fee schedules, or work from the sample.
+         Each row is one card holder's schedule for a fee type.</p>
+    </div>
+    <div class="card">
+      <h4><a href="/engine.html">Recurring Fee Engine</a></h4>
+      <p>Pick a processing date and run. The engine filters the schedule for records whose
+         next due date has arrived, calculates, deducts through TMS and records it.</p>
+    </div>
+    <div class="card">
+      <h4><a href="/deduction.html">Card Holder Fee Deduction</a></h4>
+      <p>Collections that completed successfully. Populated automatically by the engine
+         after each deduction, never typed in by hand.</p>
+    </div>
+    <div class="card">
+      <h4><a href="/validation.html">Validation</a></h4>
+      <p>Replays the scenario from the opening record and lines the result up against the
+         deduction sheet supplied with the workbook, field by field.</p>
+    </div>
+  </div>
+
+  {% if store.schedule_notes %}
+    <h3>Scenario notes from the source sheet</h3>
+    {% for note in store.schedule_notes %}
+      <div class="note">{{ note }}</div>
+    {% endfor %}
+  {% endif %}
+{% endblock %}

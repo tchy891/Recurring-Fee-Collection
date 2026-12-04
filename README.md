@@ -1,0 +1,200 @@
+# Annual Fee Recurring Engine
+
+A Python application for managing card holder annual fee schedules and processing
+recurring fee deductions, built to the two RFC flow diagrams and the sample
+workbook for card holder C001.
+
+## Running it
+
+Two double-click launchers, both in the project folder.
+
+### `run_app.bat` — local
+
+Serves on **http://localhost:8501**, bound to the loopback interface, so nothing
+outside this machine can reach it. Installs dependencies on first run and opens
+your browser. Demo sign-in `admin` / `rfc@2025` or `operator` / `fee@2025`, or
+register your own account.
+
+### `run_live.bat` — live public URL
+
+Publishes the app through a Cloudflare quick tunnel and prints an address like
+`https://<random>.trycloudflare.com` that anyone can open. It asks you to type
+**YES** before anything is published, and downloads Cloudflare's `cloudflared`
+into `tools/` the first time (about 80 MB, from the official GitHub release).
+Press Ctrl+C to take it offline.
+
+Live mode changes two things for safety:
+
+- The shared demo logins are **switched off** (`RFC_NO_DEMO_ACCOUNTS=1`), so the
+  first visitor must register an account.
+- The sign-in page warns that the instance is public, and names any account
+  still sitting on its shipped demo password.
+
+The tunnel URL changes each time you start it, and the app is only reachable
+while that window stays open and this PC is on. For a permanent address, deploy
+with the `Dockerfile`, `Procfile` or `render.yaml` that are included.
+
+### From a terminal
+
+```
+pip install -r requirements.txt
+streamlit run app.py          # local
+python serve_live.py          # live
+```
+
+## Accounts
+
+The sign-in page has **Sign in** and **Create account** tabs. Accounts live in
+`data/users.json` as PBKDF2-HMAC-SHA256 hashes, 200,000 iterations, with a
+per-account salt; the file is in `.gitignore` and never holds a readable
+password. Change your own password under **My Account**.
+
+This is enough for an internal tool. A bank deployment should authenticate
+against the corporate directory rather than this file, and should sit behind the
+company's own TLS and access controls rather than a public tunnel.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `app.py` | Login, session state, sidebar routing |
+| `ui/views.py` | The six screens — presentation only |
+| `ui/theme.py` | Shared styling |
+| `rfc/schema.py` | The column structure of both tables |
+| `rfc/dateutils.py` | Date parsing and the schedule arithmetic |
+| `rfc/config.py` | Fee/Charge, Product, VAT and Aging configuration |
+| `rfc/calculator.py` | The fee calculation, waiver and VAT |
+| `rfc/engine.py` | The recurring fee engine |
+| `rfc/validation.py` | Replays the scenario and compares with the reference sheet |
+| `rfc/store.py` | CSV/Excel loading, saving and the in-session store |
+| `data/` | The sample workbook as both `.csv` and `.xlsx` |
+
+UI, fee calculation, the engine and the deduction records are kept in separate
+modules; nothing in `rfc/` imports Streamlit.
+
+## Screens
+
+- **Dashboard** — counts, total collected, next action, and the scenario notes
+  carried in the source sheet.
+- **Card Holders Fee Schedule** — upload CSV or Excel, or work from the sample.
+  All 14 source columns, in the source order. Download, or reset to the opening
+  record so the engine can replay the timeline.
+- **Card Holder Fee Deduction** — the 18-column deduction table, populated
+  automatically after each successful deduction. The reference sheet shipped with
+  the workbook is viewable alongside it.
+- **Recurring Fee Engine** — pick a processing date and run. Every record shows
+  its decision and the flow steps it went through.
+- **Configuration** — the stores the calculation reads.
+- **Validation** — replays the scenario and compares field by field.
+
+## Business rules the engine applies
+
+Each of these is taken from the sample workbook or the flow diagrams. Nothing
+else is assumed.
+
+1. **First fee on activation.** A record with no next due date is charged on its
+   activation date. *(Row 1: activated 15 Mar 2025, charged that day.)*
+2. **Thereafter, filter by due date.** A record is charged when its next due date
+   is on or before the processing date — the filter step of the RFC flow.
+3. **Next due date** is the billing-cycle day inside the card's anniversary month,
+   in the first such month falling after the charge date. *(Billing day 5,
+   anniversary March → 5 March each year.)*
+4. **Coverage** runs from the charge date to the day before the next due date.
+   *(15 Mar 2025 → 4 Mar 2026.)*
+5. **After a successful deduction**, last due date takes the due date just
+   charged, last fee charged date takes the charge date, and the next due date
+   moves on a year.
+6. **A replacement or renewed card does not re-trigger the first fee.** The
+   schedule already has a next due date, so activation alone charges nothing —
+   which is why nothing is charged on 1 Dec 2026.
+7. **A product upgrade or downgrade refunds before it deducts.** A card holder
+   who moves to a different product keeps the card holder relationship but not
+   the card: the plastic is re-issued, so the anniversary, the expiry and the
+   activation date all move, and the fee becomes the new product's. The move
+   settles on the billing-cycle day of the new anniversary month. At end of day
+   on that date the unused months of the old product's paid year are refunded
+   **first**, and only then is the new product's annual fee deducted for the
+   year ahead.
+   *(Upgrade: Platinum paid 5 Mar 2028 to 4 Mar 2029; moved to Signature from an
+   anniversary of 2 Jan 2029, so on 5 Jan 2029 three unused months - January,
+   February and March - come back at 5,000 / 12 a month = BDT 1,250.00, and the
+   Signature fee for 5 Jan 2029 to 4 Jan 2030 is deducted after it.)*
+   *(Downgrade: the same card holder having paid Signature 12,000 for the same
+   year and moving to Platinum instead - the same three unused months come back
+   at 12,000 / 12 a month = BDT 3,000.00, and the Platinum fee of BDT 5,000.00
+   for 5 Jan 2029 to 4 Jan 2030 is deducted after it.)*
+   **Direction changes nothing but the name.** Up or down, the refund is first
+   and the deduction second, on the same date. Which way a move went is read
+   from what a year of each product is worth in the product catalogue, so a
+   downgrade is still named one when per-product pricing is off and both
+   products are charged the same flat fee.
+   The unused months are counted from the month the move settles through the
+   month the paid year runs out, inclusive, and never exceed twelve. The refund
+   is a share of what was actually taken where the run knows that amount, and of
+   the old product's configured fee otherwise. A product move is not a card in
+   its first year, so the waiver schedule does not start again: the new
+   product's first year is charged in full. The move is also not held back by
+   the activation date - the card is already in force. The refund alone never
+   moves the next due date; the annual fee deducted alongside it does.
+8. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
+   Defaults: Platinum annual fee BDT 5,000.00, VAT off, and the waiver schedule
+   on - year 1 free, year 2 pays 20%, year 3 50%, year 4 the full amount.
+
+Switching VAT on applies the exclusive or inclusive treatment from the RFC flow
+artifact. The waiver is taken off the gross, so under exclusive VAT a waived
+year gives up the VAT as well.
+
+Per-product pricing (Configuration -> product catalogue) carries its own VAT
+treatment: Platinum and Classic are **VAT inclusive**; Signature, Titanium and
+Gold are **VAT exclusive**. Gold and Classic carry no waiver.
+
+The Validation page replays the sample workbook on the terms it was recorded
+under - the flat configured fee, no VAT, no waiver - so turning VAT, the waiver
+or per-product pricing on for the engine never disturbs that comparison.
+
+## Validation result
+
+Replaying from the opening record reproduces **every engine-owned field of all
+seven reference rows**, exactly.
+
+Card Status, Expiry date and Activation Date differ on later rows because those
+change through CMS events (damage replacement, renewal), not through the fee
+engine. The Validation screen reports them separately for that reason.
+
+The schedule is 17 columns and the deduction table 22. A sheet that carries extra
+columns loads fine; anything outside those sets is ignored. The last two schedule
+columns - **Upgraded from Product** and **Product Upgrade date** - are blank on an
+ordinary row and carry a product move - upgrade or downgrade - until the night it
+settles; the deduction table adds **Refund/Reversal** for the money that goes back
+on it.
+
+## Known gaps, needing a rule before they are built
+
+- **Later years of a card that moved product.** The first year after a move is
+  charged in full. The years after it are priced from the new anniversary like
+  any other card, so the waiver schedule counts the re-issued card's years from
+  the move. Whether a long-standing card holder should keep the waiver year it
+  had reached needs a rule.
+- **Pricing a move with per-product pricing off.** The fee always comes from
+  Configuration. With the product catalogue off there is one fee for every
+  product, so a move between products refunds the unused months of that one flat
+  fee and deducts the same flat fee again - the two single card holder data sets
+  load on those terms, which is why the downgrade on those sheets shows 1,250
+  and 5,000 rather than the business's 3,000 and 5,000. Switch per-product
+  pricing on for each product's own fee.
+
+- **Charging past card expiry.** The engine flags a charge dated after the expiry
+  date as a warning rather than blocking it, because the workbook states no rule.
+- **Card status.** The sample charges whenever the due date has arrived, including
+  on rows reading Terminated, so the aging stop rule is off by default. Turn it on
+  in Configuration if the status should halt collection.
+- **Scenario horizon.** "Run whole scenario" stops at the run-to date, which
+  defaults to the last date in the reference sheet. Without it the engine would
+  keep charging anniversaries indefinitely.
+
+## Note on the sample sheet
+
+The seven rows are successive snapshots of one card over time, not seven separate
+cards. Running the engine over all seven at once charges each snapshot. Use
+**Reset to opening record** to replay the timeline properly; the engine screen
+warns when it detects repeated rows for one card holder and fee type.

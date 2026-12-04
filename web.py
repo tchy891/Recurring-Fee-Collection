@@ -1,0 +1,1329 @@
+"""Annual Fee Recurring Engine — Flask front end with real .html URLs.
+
+    python web.py          ->  http://127.0.0.1:8770/login.html
+
+Presentation and routing only. Every business decision is taken in the rfc
+package, which this module imports unchanged.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+import sys
+from datetime import date, datetime, timedelta
+
+from flask import (Flask, abort, flash, redirect, render_template, request,
+                   send_file, session, url_for)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from rfc import appearance                                    # noqa: E402
+from rfc import auth                                          # noqa: E402
+from rfc import scenario as scenario_mod                      # noqa: E402
+from rfc import schema as S                                   # noqa: E402
+from rfc import store as store_mod                            # noqa: E402
+from rfc.calculator import calculate                          # noqa: E402
+from rfc import config as config_mod                          # noqa: E402
+from rfc.config import default_config                         # noqa: E402
+from rfc.dateutils import (add_years, billing_on_or_after,  # noqa: E402
+                          coverage_upcoming, expiry_for, format_date,
+                          format_range, parse_date)
+from rfc import engine as engine_mod                          # noqa: E402
+from rfc.engine import run_batch                              # noqa: E402
+from rfc.validation import replay                             # noqa: E402
+
+import io                                                     # noqa: E402
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+PORT = int(os.environ.get("RFC_PORT", "8780"))
+
+def _secret_key() -> str:
+    """A signing key that outlives a restart.
+
+    A key generated per process invalidates every cookie the moment the server
+    is restarted, which signs the user out each time the code changes. The key
+    is kept in the data folder instead (gitignored, like the account file) and
+    generated once on first run.
+    """
+    from_env = os.environ.get("RFC_SECRET_KEY")
+    if from_env:
+        return from_env
+    path = os.path.join(store_mod.DATA_DIR, "secret.key")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            saved = fh.read().strip()
+        if len(saved) >= 32:
+            return saved
+    except OSError:
+        pass
+    fresh = secrets.token_hex(32)
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fresh)
+    except OSError:
+        pass          # read-only folder: fall back to a per-process key
+    return fresh
+
+
+app = Flask(__name__, template_folder="templates", static_folder="static")
+app.secret_key = _secret_key()
+# Signed in for a working day, and the cookie survives closing the browser, so
+# a reload never costs the session.
+app.permanent_session_lifetime = timedelta(hours=12)
+
+# Per-browser-session working state. Fine for a local tool; a shared
+# deployment would put this in a database instead.
+SESSIONS: dict = {}
+
+
+# --------------------------------------------------------------------- state
+def _sid() -> str:
+    if "sid" not in session:
+        session["sid"] = secrets.token_hex(16)
+    return session["sid"]
+
+
+def state() -> dict:
+    sid = _sid()
+    if sid not in SESSIONS:
+        SESSIONS[sid] = {
+            "store": store_mod.DataStore.from_sample(),
+            "config": default_config(),
+            "last_run": None,
+            # the button whose highlight is currently held
+            "last_action": None,
+        }
+    return SESSIONS[sid]
+
+
+def current_user() -> str | None:
+    return session.get("user")
+
+
+def login_required(view):
+    def wrapper(*args, **kwargs):
+        if not current_user():
+            return redirect(url_for("login_page", next=request.path))
+        return view(*args, **kwargs)
+    wrapper.__name__ = view.__name__
+    return wrapper
+
+
+def _initials(name: str) -> str:
+    parts = [p for p in str(name).replace(".", " ").split() if p]
+    if not parts:
+        return "?"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[-1][0]).upper()
+
+
+@app.after_request
+def _never_cache_pages(response):
+    """Every page is a view of data that changes under the user.
+
+    Register a replacement on one screen and the next screen has to show it.
+    Without this the browser is free to serve the copy it already has, and the
+    engine would open on the schedule as it stood before the change. Static
+    files are left alone - they carry their own versioning.
+    """
+    if response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
+
+@app.context_processor
+def inject_globals() -> dict:
+    user = current_user()
+    data = SESSIONS.get(session.get("sid", ""), {})
+    store = data.get("store")
+    return {
+        "current_user": user,
+        "full_name": session.get("full_name", user),
+        "nav_active": request.path.lstrip("/"),
+        "schedule_count": len(store.schedule) if store else 0,
+        "deduction_count": len(store.deductions) if store else 0,
+        "public_mode": auth.is_public_mode(),
+        "appearance_css": appearance.css(appearance.get(user)) if user else "",
+        "initials": _initials(session.get("full_name") or user or ""),
+        "last_action": data.get("last_action"),
+    }
+
+
+def _money(value) -> str:
+    try:
+        return f"{float(str(value).replace(',', '')):,.2f}"
+    except (TypeError, ValueError):
+        return str(value or "")
+
+
+def _amount(row, column) -> float:
+    raw = str(row.get(column, "")).replace(",", "").strip()
+    try:
+        return float(raw) if raw else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _total_collected(store) -> float:
+    """Money actually taken: the annual fee plus any plastic card fee.
+
+    A declined deduction carries no amount at all, so nothing to exclude; the
+    plastic card fee sits in its own column and is counted the same way. A
+    refund on a product upgrade went back to the card holder, so it comes off
+    what was collected.
+    """
+    total = 0.0
+    for row in store.deductions:
+        if str(row.get(S.FEE_STATUS, "")).lower() == "failed":
+            continue
+        total += (_amount(row, S.BANK_FEE) + _amount(row, S.PLASTIC_FEE)
+                  - _amount(row, S.REFUND))
+    return round(total, 2)
+
+
+def _pending_upgrades(store, cfg=None) -> list:
+    """Every card carrying a product move - up or down - not settled yet.
+
+    Each one carries the date it settles in both shapes: as the sheet writes it,
+    and as the address needs it, so a screen can link straight to the night the
+    engine takes it, and the words for its own direction so no screen has to
+    call a downgrade an upgrade.
+    """
+    out = []
+    for row in store.schedule:
+        if not engine_mod.upgrade_pending(row):
+            continue
+        due = parse_date(row.get(S.NEXT_DUE))
+        old = str(row.get(S.UPGRADE_FROM, "")).strip()
+        new = str(row.get(S.PRODUCT, "")).strip()
+        kind = cfg.move_kind(old, new) if cfg is not None else config_mod.MOVE_CHANGE
+        out.append({
+            "holder": str(row.get(S.CARD_HOLDER, "")),
+            "from": old,
+            "to": new,
+            "requested": str(row.get(S.UPGRADE_DATE, "")).strip(),
+            "due": format_date(due) if due else "",
+            "due_iso": due.isoformat() if due else "",
+            "kind": kind,
+            "label": config_mod.move_label(kind),
+            "noun": config_mod.move_noun(kind),
+            "a": config_mod.move_a(kind),
+        })
+    return out
+
+
+def _total_refunded(store) -> float:
+    """Money paid back: the unused months reversed on a product move."""
+    total = 0.0
+    for row in store.deductions:
+        if str(row.get(S.FEE_STATUS, "")).lower() == "failed":
+            continue
+        total += _amount(row, S.REFUND)
+    return round(total, 2)
+
+
+# The card states the CMS can put a card in. The sheet holds free text, so this
+# is the list the form offers, not a rule the engine enforces - a status that
+# arrives in a file and is not listed here is still shown and still honoured.
+CARD_STATUSES = ("Active", "Inactive", "Suspended / Lost marked", "Terminated",
+                 "Blocked", "Closed")
+
+
+def _validity_for(cfg, product) -> int:
+    """How many years a card of this product runs for."""
+    profile = cfg.profile_for(product)
+    return int(profile.validity_years if profile else cfg.product.card_validity_years)
+
+
+def _actionable_dates(store, after=None) -> list:
+    """Every date the engine could do something on, earliest first.
+
+    A registered replacement puts its creation date in here too, until the
+    plastic card fee for it has actually been taken - otherwise a card whose
+    next annual fee is years away would hide a fee that falls due tomorrow.
+    """
+    dates = set()
+    charged = engine_mod.charged_replacements(store.deductions)
+    for row in store.schedule:
+        when = parse_date(row.get(S.NEXT_DUE)) or parse_date(row.get(S.ACTIVATION))
+        if when:
+            dates.add(when)
+        # A plastic card fee falls due at EOD on the day the card is issued -
+        # or on the activation date where the holder already had it by then.
+        created = parse_date(row.get(S.REPLACEMENT))
+        activated = parse_date(row.get(S.ACTIVATION))
+        if created and engine_mod.replacement_key(
+                row.get(S.CARD_HOLDER, ""), created) not in charged:
+            dates.add(activated if activated and activated >= created else created)
+    if after is not None:
+        dates = {d for d in dates if d > after}
+    return sorted(dates)
+
+
+def _earliest_actionable(store) -> date:
+    dates = _actionable_dates(store)
+    return dates[0] if dates else date.today()
+
+
+def _opening_proc_date(store, cfg):
+    """The date to open the engine on: the first one where it actually charges.
+
+    The earliest due date on its own is not enough. A record can be due and
+    still collect nothing - halted awaiting activation, or stopped by the aging
+    rule - which would open the page on a date where nothing is shown.
+    """
+    candidates = []
+    for row in store.schedule:
+        for value in (row.get(S.NEXT_DUE), row.get(S.ACTIVATION), row.get(S.REPLACEMENT)):
+            when = parse_date(value)
+            if when:
+                candidates.append(when)
+    if not candidates:
+        return date.today()
+
+    for when in sorted(set(candidates)):
+        if run_batch(store.schedule, when, cfg, True, deductions=store.deductions).charged:
+            return when
+    return min(candidates)
+
+
+def _default_horizon(store) -> date:
+    dates = [parse_date(r.get(S.TODAY)) for r in store.reference_deductions]
+    dates = [d for d in dates if d]
+    horizon = max(dates) if dates else date.today()
+    # A product upgrade settles on the billing-cycle day of its new anniversary,
+    # which can sit past the default horizon. A scenario run should reach it, or
+    # the move the sheet carries would never be seen.
+    for row in store.schedule:
+        if engine_mod.upgrade_pending(row):
+            when = parse_date(row.get(S.NEXT_DUE))
+            if when and when > horizon:
+                horizon = when
+    return horizon
+
+
+def _both_treatments(cfg, product, year):
+    """The same card priced under each VAT treatment, so they sit side by side.
+
+    The waiver schedule for the card year is applied as well, so these figures
+    agree with the waiver schedule printed further down the same page. A
+    catalogue product states its own waiver rule and keeps it: a product that
+    genuinely has no waiver must not be shown with one.
+    """
+    from copy import deepcopy
+    out = {}
+    for mode in ("exclusive", "inclusive"):
+        probe = deepcopy(cfg)
+        profile = probe.profile_for(product)
+        if profile is not None:
+            profile.vat_enabled = True
+            profile.vat_mode = mode
+        else:
+            probe.fee.vat_enabled = True
+            probe.fee.vat_mode = mode
+            probe.product.waiver_enabled = True
+        out[mode] = calculate(probe, None, date(2000, 1, 1), product, force_year=year)
+    return out
+
+
+def _waiver_rule(pct: int) -> str:
+    """The fee / charge rule for a card year, in the waiver schedule's words."""
+    if pct <= 0:
+        return "Free"
+    if pct >= 100:
+        return "100% - no waiver at all"
+    return f"{pct}% of fee / charge"
+
+
+def _waiver_cell(currency, year, payable_pct, net, waived, enabled=True) -> dict:
+    """The waiver column: how much is waived, not how much is payable.
+
+    Stating the share the customer pays reads as the opposite of a waiver -
+    "pays 0%" in a free year looks like nothing was waived. The column gives
+    the waived share, with the schedule rule and both amounts in the tooltip.
+    """
+    waived_pct = max(0, min(100, 100 - int(payable_pct)))
+    if not enabled:
+        return {"pct": 0, "label": "No waiver — rule is off",
+                "rule": "the waiver rule is not in force",
+                "tip": (f"Year {year} · No waiver rule applies to this card, so the full "
+                        f"charge is taken — pays {currency} {_money(net)}")}
+    if waived_pct >= 100:
+        label = "100% waived — free"
+    elif waived_pct <= 0:
+        label = "No waiver — 0% waived"
+    else:
+        label = f"{waived_pct}% waived"
+    rule = _waiver_rule(payable_pct)
+    tip = (f"Year {year} · {rule} — pays {currency} {_money(net)}, "
+           f"{currency} {_money(waived)} waived")
+    return {"pct": waived_pct, "label": label, "rule": rule, "tip": tip}
+
+
+def _showcase(cfg, rows, demo: bool = True):
+    """The record the flow diagram puts on screen before anything is played.
+
+    With demo on (How the Engine Works) the record is priced with VAT and the
+    waiver schedule in force, so the waiver step has something to show. With it
+    off (the engine's run preview) the figures are the ones the engine will
+    actually put through, so the strip can never disagree with the run total."""
+    chargeable = [r for r in rows if r.get("breakdown")]
+    if not chargeable:
+        return None
+    # Prefer a record that actually carries a waiver, so the panel shows the
+    # waiver doing something. Next best is one whose product has a waiver rule
+    # at all - showing a Classic card, which has none, would teach the opposite.
+    def _has_rule(entry):
+        profile = cfg.profile_for(entry["row"].get(S.PRODUCT))
+        return profile.waiver_enabled if profile else True
+
+    pick = (next((r for r in chargeable if r["breakdown"].waived > 0), None)
+            or next((r for r in chargeable if _has_rule(r)), None)
+            or chargeable[0])
+    row, b = pick["row"], pick["breakdown"]
+    product = row.get(S.PRODUCT)
+    pair = _both_treatments(cfg, product, b.card_year)
+    # The strip quotes the exclusive figure, which is what the waiver schedule
+    # table quotes too, unless this card is priced inclusive.
+    profile = cfg.profile_for(product)
+    live_mode = profile.vat_mode if profile else cfg.fee.vat_mode
+    shown = (pair["inclusive"] if live_mode == "inclusive" else pair["exclusive"]) if demo else b
+    # In demo mode the single configuration's schedule is forced on; a product
+    # profile keeps whatever rule it states.
+    rule_on = (profile.waiver_enabled if profile else True) if demo else (
+        profile.waiver_enabled if profile else cfg.product.waiver_enabled)
+    waiver = _waiver_cell(shown.currency, shown.card_year, shown.payable_pct,
+                          shown.net_charge, shown.waived, enabled=rule_on)
+    return {
+        "holder": row.get(S.CARD_HOLDER, ""),
+        "product": row.get(S.PRODUCT, ""),
+        "status": row.get(S.CARD_STATUS, ""),
+        "anniversary": row.get(S.ANNIVERSARY, ""),
+        "next_due": row.get(S.NEXT_DUE, "") or "first fee on activation",
+        "decision": pick["evaluation"].decision.value,
+        "year": b.card_year,
+        "pct": shown.payable_pct,
+        "waiver": waiver,
+        "gross": shown.gross_charge,
+        "waived": shown.waived,
+        "charged": shown.amount,
+        "mode": shown.vat_mode,
+        "vat": (("inclusive" if live_mode == "inclusive" else "exclusive").capitalize()
+                + f" · {int(round(float(cfg.fee.vat_rate) * 100))}%") if demo
+               else _vat_words(cfg, product),
+        "demo": demo,
+        # what the settings actually saved would take, so the two never get
+        # mistaken for one another
+        "engine_amount": b.amount,
+        # A product upgrade pays the unused months back before this charge is
+        # taken, so the strip states both legs rather than the deduction alone.
+        "refund": pick.get("refund", 0.0),
+        "net_taken": pick.get("net", b.amount),
+        "upgraded_from": pick.get("upgraded_from", ""),
+        "live_vat": profile.vat_enabled if profile else cfg.fee.vat_enabled,
+        "live_waiver": profile.waiver_enabled if profile else cfg.product.waiver_enabled,
+        # whether those two come from the product's own profile or from the
+        # single configuration, so the note can name the right one
+        "basis": "product" if profile else "config",
+        "differs": demo and round(shown.amount, 2) != round(b.amount, 2),
+        "currency": b.currency,
+        "exclusive": pair["exclusive"],
+        "inclusive": pair["inclusive"],
+        "rate": cfg.fee.vat_rate,
+    }
+
+
+def _worked_example(cfg):
+    """Both VAT treatments across the waiver years, priced by the real calculator."""
+    from copy import deepcopy
+    base = float(cfg.fee.annual_fee)
+    rate = float(cfg.fee.vat_rate)
+    years = sorted(cfg.product.waiver_schedule) or [1, 2, 3, 4]
+
+    rows = []
+    for year in years:
+        entry = {"year": year,
+                 "pct": int(cfg.product.waiver_schedule.get(year, 100))}
+        for mode in ("exclusive", "inclusive"):
+            probe = deepcopy(cfg)
+            probe.use_catalogue = False
+            probe.fee.annual_fee = base
+            probe.fee.vat_rate = rate
+            probe.fee.vat_enabled = True
+            probe.fee.vat_mode = mode
+            probe.product.waiver_enabled = True
+            b = calculate(probe, None, date(2000, 1, 1), None, force_year=year)
+            entry[mode] = b
+        rows.append(entry)
+    return {"base": base, "rate": rate, "rows": rows,
+            "gross_exclusive": round(base * (1 + rate), 2),
+            "gross_inclusive": round(base, 2)}
+
+
+def _vat_words(cfg, product=None) -> str:
+    """The VAT treatment in plain words, for whatever prices this card."""
+    profile = cfg.profile_for(product)
+    enabled = profile.vat_enabled if profile else cfg.fee.vat_enabled
+    if not enabled:
+        return "No VAT"
+    mode = profile.vat_mode if profile else cfg.fee.vat_mode
+    rate = int(round(float(cfg.fee.vat_rate) * 100))
+    return f"{rate}% VAT {mode}"
+
+
+def _workbook_terms(cfg):
+    """The terms the reference deduction sheet was recorded under.
+
+    The sheet shows a flat fee with no VAT and no waiver. Replaying it under
+    whatever is switched on today would compare two different things, so the
+    replay pins those three and leaves the amount alone - change the fee on
+    Configuration and the comparison still, rightly, fails.
+    """
+    from copy import deepcopy
+    terms = deepcopy(cfg)
+    terms.use_catalogue = False
+    terms.fee.vat_enabled = False
+    terms.product.waiver_enabled = False
+    return terms
+
+
+def _repeated_card(store):
+    seen: dict = {}
+    for row in store.schedule:
+        key = (row.get(S.CARD_HOLDER, ""), row.get(S.FEE_TYPE, ""))
+        seen[key] = seen.get(key, 0) + 1
+    for key, count in seen.items():
+        if count > 1:
+            return {"holder": key[0], "fee_type": key[1], "count": count}
+    return None
+
+
+# --------------------------------------------------------------------- auth
+@app.route("/")
+def index():
+    return redirect(url_for("schedule_page") if current_user() else url_for("login_page"))
+
+
+@app.route("/login.html", methods=["GET", "POST"])
+def login_page():
+    if request.method == "POST":
+        result = auth.authenticate(request.form.get("username", ""),
+                                   request.form.get("password", ""))
+        if result.ok:
+            session.permanent = True
+            session["user"] = result.username
+            session["full_name"] = result.full_name or result.username
+            target = request.args.get("next") or url_for("schedule_page")
+            return redirect(target)
+        flash(result.message, "error")
+    return render_template("login.html", tab="signin",
+                           stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
+
+
+@app.route("/signup.html", methods=["GET", "POST"])
+def signup_page():
+    if request.method == "POST":
+        if not request.form.get("agreed"):
+            flash("Please confirm the note before creating an account.", "error")
+        else:
+            result = auth.create_account(request.form.get("username", ""),
+                                         request.form.get("full_name", ""),
+                                         request.form.get("password", ""),
+                                         request.form.get("confirm", ""))
+            if result.ok:
+                session.permanent = True
+                session["user"] = result.username
+                session["full_name"] = result.full_name
+                flash(f"Welcome, {result.full_name}. Your account is ready.", "ok")
+                return redirect(url_for("schedule_page"))
+            flash(result.message, "error")
+    return render_template("login.html", tab="signup",
+                           min_password=auth.MIN_PASSWORD,
+                           stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
+
+
+@app.route("/logout")
+def logout():
+    SESSIONS.pop(session.get("sid", ""), None)
+    session.clear()
+    return redirect(url_for("login_page"))
+
+
+# --------------------------------------------------------------------- pages
+# Where the Refresh button is allowed to send the user back to. Anything else
+# falls through to the schedule, so a crafted "next" cannot bounce them away.
+REFRESHABLE = {
+    "/dashboard.html", "/schedule.html", "/engine.html", "/deduction.html",
+    "/howitworks.html", "/validation.html", "/config.html", "/appearance.html",
+    "/account.html",
+}
+
+
+@app.route("/refresh", methods=["POST"])
+@login_required
+def refresh():
+    """Come back to a page clean: every engine run undone, every record dropped.
+
+    The schedule itself stays loaded. Refreshing clears what the engine
+    produced, it does not unload the file the user just chose.
+    """
+    data = state()
+    dropped = data["store"].reset_working_state()
+    data["last_run"] = None
+    data["last_action"] = None
+    data.pop("focus_date", None)
+    target = request.form.get("next", "")
+    if target not in REFRESHABLE:
+        target = "/schedule.html"
+    if dropped:
+        flash(f"Page refreshed: {dropped} deduction record(s) cleared and the schedule "
+              "put back as it was loaded.", "ok")
+    else:
+        flash("Page refreshed. Nothing had been run, so there was nothing to clear.", "ok")
+    return redirect(target)
+
+
+@app.route("/dashboard.html")
+@login_required
+def dashboard_page():
+    data = state()
+    store = data["store"]
+    return render_template("dashboard.html",
+                           store=store,
+                           collected=_total_collected(store),
+                           refunded=_total_refunded(store),
+                           upgrades=_pending_upgrades(store, data["config"]),
+                           currency=data["config"].fee.currency,
+                           next_action=format_date(_earliest_actionable(store)))
+
+
+@app.route("/schedule.html", methods=["GET", "POST"])
+@login_required
+def schedule_page():
+    data = state()
+    store, cfg = data["store"], data["config"]
+
+    if request.method == "POST":
+        action = request.form.get("action", "")
+        data["last_action"] = action
+        if action == "sample":
+            data["store"] = store_mod.DataStore.from_sample()
+            data.pop("focus_date", None)
+            data["config"].use_catalogue = False
+            flash("Single card holder data loaded, and per-product pricing switched off "
+                  "so the flat configured fee applies, as that workbook expects. The sheet "
+                  "ends on the two product moves of December 2028, both settling at EOD "
+                  "January 5, 2029 from a new anniversary of January 2, 2029: the upgrade "
+                  "Platinum → Signature, and the downgrade Signature → Platinum. Switch "
+                  "per-product pricing on in Configuration to see them at the business "
+                  "figures - 1,250 then 12,000 up, 3,000 then 5,000 down.", "ok")
+        elif action == "samplelost":
+            data["store"] = store_mod.DataStore.from_lost_sample()
+            data.pop("focus_date", None)
+            data["config"].use_catalogue = False
+            data["config"].product.waiver_enabled = False
+            flash("Card lost scenario loaded: one card holder through a reported loss and "
+                  "then a product upgrade and a downgrade, priced at the flat configured "
+                  "fee with no waiver, as that sheet expects. Both moves settle at EOD "
+                  "January 5, 2029.", "ok")
+        elif action == "samplemixed":
+            data["store"] = store_mod.DataStore.from_mixed_sample()
+            data.pop("focus_date", None)
+            data["config"].use_catalogue = True
+            data["config"].product.waiver_enabled = True
+            flash("Mixed scenario data loaded: card holders running normally, reported "
+                  "lost, terminated, and two moving product - C2210045 up from Platinum to "
+                  "Signature on December 5, and C4471920 down from Signature to Platinum on "
+                  "December 12, where 3 unused months give 3,000 back before the 5,000 "
+                  "Platinum fee is taken. Each card is priced from its own product "
+                  "profile.", "ok")
+        elif action == "sample12":
+            data["store"] = store_mod.DataStore.from_multi_sample()
+            data.pop("focus_date", None)
+            data["config"].use_catalogue = True
+            flash("Multiple card holder data loaded, and per-product pricing switched on "
+                  "so each product uses its own fee, VAT and waiver. Two card holders are "
+                  "moving product: C3729714 up to Signature on December 5 with seven unused "
+                  "months to come back, and C8353752 down to Platinum on December 20 with "
+                  "three - 3,000 refunded, then the 5,000 Platinum fee deducted.", "ok")
+        elif action == "reset":
+            store.first_cycle_only()
+            flash("Schedule reset to the opening record.", "ok")
+        elif action == "replacement":
+            # The CMS event: a new plastic is created, keeping the anniversary.
+            try:
+                index = int(request.form.get("row", "0"))
+            except ValueError:
+                index = -1
+            created = parse_date(request.form.get("created"))
+            activated = parse_date(request.form.get("activated"))
+            expiry = parse_date(request.form.get("new_expiry"))
+            if not (0 <= index < len(store.schedule)) or created is None:
+                flash("Choose a card and a creation date for the new plastic.", "error")
+            else:
+                target = store.schedule[index]
+                holder = str(target.get(S.CARD_HOLDER, ""))
+                was = str(target.get(S.CARD_STATUS, "")).strip()
+                now = (request.form.get("status") or was).strip()
+                # The new plastic runs for the product's validity and expires at
+                # the end of that month. A date typed in by hand still wins.
+                if expiry is None:
+                    expiry = expiry_for(created, _validity_for(cfg, target.get(S.PRODUCT)))
+                changes = {S.REPLACEMENT: format_date(created),
+                           S.CARD_STATUS: now,
+                           S.EXPIRY: format_date(expiry)}
+                # An inactive card has not been activated, so none is written:
+                # that date arrives with the move to Active, and until then the
+                # activation on the row belongs to the card being replaced.
+                inactive = engine_mod.is_inactive(now)
+                if activated and not inactive:
+                    changes[S.ACTIVATION] = format_date(activated)
+                on_hand = parse_date(changes.get(S.ACTIVATION) or target.get(S.ACTIVATION))
+                when = on_hand if (on_hand and on_hand >= created) else created
+                store.record_card_event(
+                    index, changes,
+                    "{0}: new plastic issued {1}, expires {2}, status {3}. "
+                    "Replacement fee falls due at EOD {4}; next due date unchanged.".format(
+                        holder, format_date(created), format_date(expiry),
+                        now if now == was else "{0} → {1}".format(was or "none", now),
+                        format_date(when)))
+                # The engine should open on the day this new plastic falls due,
+                # not on whatever the next annual fee was before.
+                data["focus_date"] = when
+                tail = (" The card is " + now + ", so no annual fee is deducted and the "
+                        "next due date does not move; move it to Active when the holder "
+                        "activates it and the missed years are collected then."
+                        if now.lower() != engine_mod.ACTIVE_STATUS.lower() else
+                        " The next due date is unchanged - only a collected annual fee "
+                        "moves it.")
+                flash("Replacement recorded for " + holder + ". The anniversary date is "
+                      "unchanged; the plastic card fee falls due at end of day on the "
+                      + ("activation date, " if on_hand and on_hand >= created
+                         else "card issue date, ")
+                      + format_date(when) + "." + tail, "ok")
+        elif action == "status":
+            # A card state change on its own: lost marked, reinstated, closed.
+            # No new plastic, no new dates - just what the CMS now says the card
+            # is, which the engine reads on its next run.
+            try:
+                index = int(request.form.get("row", "0"))
+            except ValueError:
+                index = -1
+            now = (request.form.get("status") or "").strip()
+            activated = parse_date(request.form.get("activated"))
+            if not (0 <= index < len(store.schedule)) or not now:
+                flash("Choose a card and the status it is moving to.", "error")
+            else:
+                target = store.schedule[index]
+                holder = str(target.get(S.CARD_HOLDER, ""))
+                was = str(target.get(S.CARD_STATUS, "")).strip()
+                changes = {S.CARD_STATUS: now}
+                note = ""
+                # Reinstating a card is the moment the holder activated it, so
+                # an activation date given with it is part of the same event.
+                if (now.lower() == engine_mod.ACTIVE_STATUS.lower() and activated
+                        and format_date(activated) != str(target.get(S.ACTIVATION, ""))):
+                    changes[S.ACTIVATION] = format_date(activated)
+                    note = " Activated on " + format_date(activated) + "."
+                if now == was:
+                    flash(holder + " is already " + was + ". Nothing changed.", "warn")
+                else:
+                    store.record_card_event(
+                        index, changes,
+                        "{0}: status {1} → {2}.{3}".format(
+                            holder, was or "none", now, note))
+                    if changes.get(S.ACTIVATION):
+                        data["focus_date"] = activated
+                    tail = ""
+                    if now.lower() == engine_mod.ACTIVE_STATUS.lower():
+                        tail = (" Collection resumes on the next run: any plastic card fee "
+                                "owed is taken at end of day on its own date, and every "
+                                "annual year that fell due while the card was off is "
+                                "collected together.")
+                    else:
+                        tail = (" The annual fee is not deducted while a card is " + now +
+                                ", and the next due date stays where it is. A plastic card "
+                                "fee is still charged - the bank charges for the card it "
+                                "issued.")
+                    flash("Card status updated for " + holder + ": " + (was or "none") +
+                          " → " + now + "." + note + tail, "ok")
+        elif action == "upgrade":
+            # The CMS event behind a product upgrade or downgrade: the card
+            # holder moves to a different product, so the card is re-issued
+            # against a new anniversary and the fee changes with it. The move
+            # settles on the first billing-cycle day of the new anniversary
+            # month: the unused part of the old product's year is refunded
+            # there, and only then is the new product's annual fee deducted.
+            try:
+                index = int(request.form.get("row", "0"))
+            except ValueError:
+                index = -1
+            new_product = (request.form.get("product") or "").strip()
+            anniversary = parse_date(request.form.get("anniversary"))
+            activated = parse_date(request.form.get("activated"))
+            expiry = parse_date(request.form.get("new_expiry"))
+            requested = parse_date(request.form.get("requested"))
+            target = store.schedule[index] if 0 <= index < len(store.schedule) else None
+            if target is None or not new_product or anniversary is None:
+                flash("Choose a card, the product it moves to, and the new anniversary "
+                      "date the re-issued card runs from.", "error")
+            elif new_product.lower() == str(target.get(S.PRODUCT, "")).strip().lower():
+                flash(str(target.get(S.CARD_HOLDER, "")) + " is already on " + new_product
+                      + ". A product move has to name a different product.", "warn")
+            else:
+                holder = str(target.get(S.CARD_HOLDER, ""))
+                old_product = str(target.get(S.PRODUCT, "")).strip()
+                billing = engine_mod._billing_day(target)
+                # The new product's first annual fee falls on the billing-cycle
+                # day of its own anniversary month - 2 January with a cycle day
+                # of 5 bills on 5 January, as the business states it.
+                effective = billing_on_or_after(anniversary, billing)
+                if expiry is None:
+                    expiry = expiry_for(anniversary, _validity_for(cfg, new_product))
+                changes = {
+                    S.PRODUCT: new_product,
+                    S.ANNIVERSARY: format_date(anniversary),
+                    S.EXPIRY: format_date(expiry),
+                    S.NEXT_DUE: format_date(effective),
+                    S.COVER_1: format_range(
+                        coverage_upcoming(effective, anniversary.month, billing)),
+                    S.UPGRADE_FROM: old_product,
+                    S.UPGRADE_DATE: format_date(requested or effective),
+                }
+                # The holder's own card: an activation date given with the move
+                # belongs to the upgraded plastic. The annual fee does not wait
+                # on it - the card is in force and the product is billed from
+                # its new anniversary - but the date is the card's all the same.
+                if activated:
+                    changes[S.ACTIVATION] = format_date(activated)
+                # What the refund will come to, worked out on the same terms the
+                # engine will use on the night, so the message cannot drift from
+                # what is actually paid back.
+                merged = dict(target)
+                merged.update(changes)
+                paid = engine_mod.last_annual_amount(
+                    store.deductions, holder, engine_mod.paid_year_start(target))
+                reversal = engine_mod.upgrade_reversal(merged, cfg, effective, paid)
+                refund = reversal["amount"] if reversal else 0.0
+                months = reversal["months"] if reversal else 0
+                money = "{0} {1:,.2f}".format(cfg.fee.currency, refund)
+                # Up or down: the move settles identically either way, and only
+                # the words change, so the direction is read once here.
+                kind = cfg.move_kind(old_product, new_product)
+                label = config_mod.move_label(kind)
+                verb = config_mod.move_verb(kind)
+                noun = config_mod.move_noun(kind)
+                store.record_card_event(
+                    index, changes,
+                    "{0}: product {9} {1} → {2}, requested {3}. New anniversary {4}, "
+                    "expires {5}. At EOD {6} the unused {1} fee {7} ({8} month(s)) is "
+                    "refunded first, then the {2} annual fee is deducted.".format(
+                        holder, old_product, new_product,
+                        format_date(requested or effective), format_date(anniversary),
+                        format_date(expiry), format_date(effective), money, months, verb))
+                data["focus_date"] = effective
+                flash(label + " recorded for " + holder + ": " + old_product
+                      + " → " + new_product + ". The anniversary moves to "
+                      + format_date(anniversary) + " and the card expires "
+                      + format_date(expiry) + ". On " + format_date(effective)
+                      + " at end of day the unused " + old_product + " fee " + money
+                      + " (" + str(months) + " month(s)) is refunded first, and the "
+                      + new_product + " annual fee is deducted after it. The " + noun
+                      + " is billed from its new anniversary whether or not the new "
+                      "plastic has been activated.", "ok")
+        elif action == "upload":
+            file = request.files.get("file")
+            if not file or not file.filename:
+                flash("Choose a CSV or Excel file first.", "error")
+            else:
+                try:
+                    rows, notes = store_mod.load_any(file.filename, file.read(),
+                                                     S.SCHEDULE_COLUMNS)
+                    if not rows:
+                        flash("No schedule rows found. Check the header row.", "error")
+                    else:
+                        store.seed_schedule(rows, notes, file.filename)
+                        flash(f"Loaded {len(rows)} rows from {file.filename}.", "ok")
+                except Exception as exc:
+                    flash(f"Could not read that file: {exc}", "error")
+        return redirect(url_for("schedule_page"))
+
+    sort = request.args.get("sort", "")
+    listed = _due_sorted(store.schedule, sort, S.NEXT_DUE)
+
+    def _iso(value):
+        when = parse_date(value)
+        return when.isoformat() if when else ""
+
+    # Each card offers its own dates to the replacement form, so registering one
+    # never means retyping a date the sheet already holds - and never quietly
+    # replaces a current replacement date with an older one.
+    cards = [{
+        "index": index,
+        "label": "{0} · {1} · anniversary {2}".format(
+            row.get(S.CARD_HOLDER, ""), row.get(S.PRODUCT, ""), row.get(S.ANNIVERSARY, "")),
+        "created": _iso(row.get(S.REPLACEMENT)),
+        "activated": _iso(row.get(S.ACTIVATION)),
+        "expiry": _iso(row.get(S.EXPIRY)),
+        "validity": _validity_for(cfg, row.get(S.PRODUCT)),
+        "status": str(row.get(S.CARD_STATUS, "")).strip(),
+        # what the upgrade form needs: the product the card is on now, the year
+        # it last paid for, and the upgrade it is already carrying, if any
+        "product": str(row.get(S.PRODUCT, "")).strip(),
+        "anniversary": _iso(row.get(S.ANNIVERSARY)),
+        "billing": engine_mod._billing_day(row),
+        "paid_from": (engine_mod.paid_year_start(row).isoformat()
+                      if engine_mod.paid_year_start(row) else ""),
+        "paid_through": (
+            (add_years(engine_mod.paid_year_start(row), 1) - timedelta(days=1)).isoformat()
+            if engine_mod.paid_year_start(row) else ""),
+        "upgraded_from": str(row.get(S.UPGRADE_FROM, "")).strip(),
+    } for index, row in listed]
+
+    # Every product the upgrade form may move a card to: the catalogue, plus
+    # anything the loaded sheet happens to carry, so a file is never offered a
+    # product it cannot price.
+    products = sorted({str(name).strip() for name in cfg.catalogue}
+                      | {str(r.get(S.PRODUCT, "")).strip() for r in store.schedule
+                         if str(r.get(S.PRODUCT, "")).strip()})
+
+    # Every status the form may offer: the standard set, plus any the loaded
+    # sheet happens to carry, so a file is never shown a status it cannot keep.
+    statuses = list(CARD_STATUSES)
+    for row in store.schedule:
+        current = str(row.get(S.CARD_STATUS, "")).strip()
+        if current and current not in statuses:
+            statuses.append(current)
+
+    return render_template("schedule.html", store=store,
+                           cards=cards,
+                           products=products,
+                           upgrades=_pending_upgrades(store, cfg),
+                           upgrade_from_col=S.UPGRADE_FROM,
+                           upgrade_date_col=S.UPGRADE_DATE,
+                           holder_col=S.CARD_HOLDER,
+                           product_col=S.PRODUCT,
+                           validity_years={name: _validity_for(cfg, name)
+                                           for name in products},
+                           # what a year of each product is worth, so the form
+                           # can say upgrade or downgrade as the engine would
+                           product_ranks={name: (cfg.product_rank(name) or 0)
+                                          for name in products},
+                           statuses=statuses,
+                           active_status=engine_mod.ACTIVE_STATUS,
+                           aging_on=cfg.aging.stop_on_status_enabled,
+                           stop_statuses=list(cfg.aging.stop_statuses),
+                           columns=S.SCHEDULE_COLUMNS,
+                           rows=store.schedule,
+                           listed=listed,
+                           sort=sort,
+                           due_col=S.NEXT_DUE,
+                           replacement_fee=data["config"].fee.replacement_fee,
+                           catalogue=data["config"].catalogue,
+                           catalogue_on=data["config"].use_catalogue,
+                           currency=data["config"].fee.currency)
+
+
+def _due_sorted(rows: list, mode: str, column: str) -> list:
+    """Rows paired with their position in the store, ordered by a due date.
+
+    The position travels with the row because the replacement form addresses a
+    card by its index in the schedule: sorting what is shown must not change
+    which record that form points at. Rows with no date sort last either way.
+    """
+    pairs = list(enumerate(rows))
+    if mode not in ("due_asc", "due_desc"):
+        return pairs
+    far = date(9999, 12, 31)
+
+    def key(pair):
+        when = parse_date(pair[1].get(column))
+        return (when is None, when or far)
+
+    ordered = sorted(pairs, key=key)
+    if mode == "due_desc":
+        dated = [p for p in ordered if parse_date(p[1].get(column)) is not None]
+        blank = [p for p in ordered if parse_date(p[1].get(column)) is None]
+        ordered = list(reversed(dated)) + blank
+    return ordered
+
+
+def _calc_tip(calc) -> str:
+    """How the charged amount breaks down, for the tooltip on the amount."""
+    if not calc:
+        return ""
+    cur = calc.get("currency", "")
+    payable = int(calc.get("payable_pct", 100))
+    waived_pct = max(0, min(100, 100 - payable))
+    if waived_pct >= 100:
+        rule = "free, the whole charge is waived"
+    elif waived_pct <= 0:
+        rule = "no waiver, the full charge stands"
+    else:
+        rule = f"pays {payable}%, {waived_pct}% waived"
+    mode = calc.get("vat_mode", "no VAT")
+    vat_line = ("VAT part: {0} {1}".format(cur, _money(calc.get("vat", 0)))
+                if mode != "no VAT" else "VAT part: none, this card carries no VAT")
+    return chr(10).join([
+        f"Year {calc.get('year', 1)} · {rule}",
+        f"Gross charge: {cur} {_money(calc.get('gross', 0))}",
+        f"Waiver taken off: − {cur} {_money(calc.get('waived', 0))}",
+        f"Net charged: {cur} {_money(calc.get('net', 0))}",
+        f"— Fee part: {cur} {_money(calc.get('fee', 0))}",
+        f"— {vat_line}" + (f" ({mode})" if mode != "no VAT" else ""),
+    ])
+
+
+def _with_scenario(rows: list, cfg=None) -> list:
+    """Pair each deduction row with the scenario its remarks describe."""
+    return [{"row": r, "sc": scenario_mod.from_row(r, cfg),
+             "calc": _calc_tip(r.get(engine_mod.CALC_KEY))} for r in rows]
+
+
+@app.route("/deduction.html")
+@login_required
+def deduction_page():
+    data = state()
+    store = data["store"]
+    success = sum(1 for r in store.deductions
+                  if str(r.get(S.FEE_STATUS, "")).lower() == "success")
+
+    # The reference sheet shows the scenario instead of the two long text
+    # columns; their content moves into the tooltip on the amount.
+    # The upgrade columns are only shown on the reference sheet if that sheet
+    # actually carries an upgrade, so the supplied workbook reads as supplied.
+    upgrade_cols = (S.UPGRADE_FROM, S.UPGRADE_DATE, S.REFUND)
+    reference_columns = [
+        c for c in S.DEDUCTION_COLUMNS
+        if c not in (S.REMARKS, S.REPLACEMENT)
+        and not (c in upgrade_cols
+                 and not any(str(r.get(c, "")).strip()
+                             for r in store.reference_deductions))]
+
+    sort = request.args.get("sort", "")
+    return render_template("deduction.html", store=store,
+                           columns=S.DEDUCTION_COLUMNS,
+                           sort=sort,
+                           due_col=S.NEXT_DUE,
+                           reference_columns=reference_columns,
+                           items=_with_scenario([r for _, r in
+                                                 _due_sorted(store.deductions, sort, S.NEXT_DUE)],
+                                                 data["config"]),
+                           reference_items=_with_scenario(store.reference_deductions,
+                                                          data["config"]),
+                           amount_col=S.BANK_FEE,
+                           activation_col=S.ACTIVATION,
+                           replacement_col=S.REPLACEMENT,
+                           # the three card-level dates a replacement or a
+                           # renewal turns on, called out in those rows
+                           card_cols=[S.ANNIVERSARY, S.EXPIRY, S.ACTIVATION],
+                           card_event_kinds=["replacement", "renewal"],
+                           collected=_total_collected(store),
+                           refunded=_total_refunded(store),
+                           refund_col=S.REFUND,
+                           currency=data["config"].fee.currency,
+                           success=success)
+
+
+@app.route("/engine.html", methods=["GET", "POST"])
+@login_required
+def engine_page():
+    data = state()
+    store, cfg = data["store"], data["config"]
+
+    # A submitted form speaks for itself; only a plain visit reads the address.
+    # request.values would let a stale proc_date in the URL silently override
+    # the date the user just typed, so the engine would re-run the old one.
+    chosen = request.form if request.method == "POST" else request.args
+
+    # Failing an explicit date, the engine opens on the change just made on
+    # another screen, and failing that on the first date it can charge.
+    proc_date = (parse_date(chosen.get("proc_date"))
+                 or data.pop("focus_date", None)
+                 or _opening_proc_date(store, cfg))
+    horizon = parse_date(chosen.get("horizon")) or _default_horizon(store)
+    tms_ok = chosen.get("tms_fail") != "on"
+
+    if request.method == "POST":
+        action = request.form.get("action", "run")
+        data["last_action"] = action
+        if action == "preview":
+            # Look at a date without charging it. The page reads the date off
+            # the address, so a typed date shows nothing until it is submitted;
+            # this is the button that submits it and takes no money.
+            return redirect(url_for("engine_page",
+                                    proc_date=proc_date.isoformat(),
+                                    horizon=horizon.isoformat()))
+        if action == "run":
+            batch = run_batch(store.schedule, proc_date, cfg, tms_ok,
+                              deductions=store.deductions)
+            store.schedule = batch.schedule
+            store.deductions.extend(batch.new_records)
+            store.history.append((proc_date, batch.charged, batch.skipped))
+            flash(f"{batch.charged} deduction(s) processed, {batch.skipped} skipped "
+                  f"on {format_date(proc_date)}.", "ok")
+        elif action == "scenario":
+            total = 0
+            done = None
+            for _ in range(200):
+                upcoming = _actionable_dates(store, after=done)
+                if not upcoming or upcoming[0] > horizon:
+                    break
+                when = upcoming[0]
+                batch = run_batch(store.schedule, when, cfg, tms_ok,
+                                  deductions=store.deductions)
+                done = when
+                if batch.charged == 0:
+                    continue
+                store.schedule = batch.schedule
+                store.deductions.extend(batch.new_records)
+                store.history.append((when, batch.charged, batch.skipped))
+                total += batch.charged
+            flash(f"Scenario run to {format_date(horizon)}: {total} deduction(s).", "ok")
+        elif action == "reset":
+            store.first_cycle_only()
+            flash("Schedule reset to the opening record.", "ok")
+        return redirect(url_for("engine_page",
+                                proc_date=_earliest_actionable(store).isoformat(),
+                                horizon=horizon.isoformat()))
+
+    preview = run_batch(store.schedule, proc_date, cfg, tms_ok,
+                        deductions=store.deductions)
+    rows = []
+    for index, result in preview.results:
+        row = store.schedule[index] if index < len(store.schedule) else {}
+        rec = result.deduction_record or {}
+        refund = _amount(rec, S.REFUND)
+        rows.append({"row": row, "result": result, "evaluation": result.evaluation,
+                     "breakdown": result.breakdown,
+                     # what a product upgrade pays back on this record, and what
+                     # is left once it has, so the panel can state both legs
+                     "refund": refund,
+                     "net": round(_amount(rec, S.BANK_FEE)
+                                  + _amount(rec, S.PLASTIC_FEE) - refund, 2),
+                     "upgraded_from": str(row.get(S.UPGRADE_FROM, "")).strip(),
+                     "sc": scenario_mod.from_record(row, result.evaluation.decision.value,
+                                                    cfg)})
+
+    # What this run would do, so the page can say it before anything is pressed.
+    # Count the deduction records, not the breakdowns: a replacement fee is a
+    # real charge but carries no annual-fee calculation.
+    to_charge = [r for r in rows
+                 if r["result"].deduction_record and r["result"].updated_row]
+    run_total = 0.0
+    for item in to_charge:
+        rec = item["result"].deduction_record
+        run_total += (_amount(rec, S.BANK_FEE) + _amount(rec, S.PLASTIC_FEE)
+                      - _amount(rec, S.REFUND))
+    run_total = round(run_total, 2)
+
+    return render_template("engine.html", store=store, results=rows,
+                           proc_date=proc_date, horizon=horizon, tms_ok=tms_ok,
+                           repeated=_repeated_card(store),
+                           history=list(reversed(store.history)),
+                           cfg=cfg,
+                           # the run preview must agree with the run total,
+                           # so no demonstration pricing here
+                           showcase=_showcase(cfg, rows, demo=False),
+                           will_charge=len(to_charge),
+                           will_skip=len(rows) - len(to_charge),
+                           run_total=run_total,
+                           products=[(name, _vat_words(cfg, name)) for name in
+                                     sorted({r.get(S.PRODUCT, "") for r in store.schedule
+                                             if r.get(S.PRODUCT)})])
+
+
+@app.route("/howitworks.html")
+@login_required
+def howitworks_page():
+    data = state()
+    store, cfg = data["store"], data["config"]
+    proc_date = parse_date(request.values.get("proc_date")) or _opening_proc_date(store, cfg)
+    preview = run_batch(store.schedule, proc_date, cfg, True, deductions=store.deductions)
+    rows = []
+    for index, result in preview.results:
+        row = store.schedule[index] if index < len(store.schedule) else {}
+        rows.append({"row": row, "result": result, "evaluation": result.evaluation,
+                     "breakdown": result.breakdown})
+    return render_template("howitworks.html",
+                           worked=_worked_example(cfg),
+                           showcase=_showcase(cfg, rows, demo=True))
+
+
+@app.route("/config.html", methods=["GET", "POST"])
+@login_required
+def config_page():
+    data = state()
+    cfg = data["config"]
+
+    if request.method == "POST":
+        form = request.form
+
+        def number(name, fallback):
+            try:
+                return float(form.get(name, fallback))
+            except (TypeError, ValueError):
+                return float(fallback)
+
+        cfg.fee.annual_fee = number("annual_fee", cfg.fee.annual_fee)
+        cfg.fee.replacement_fee = number("replacement_fee", cfg.fee.replacement_fee)
+        cfg.fee.currency = (form.get("currency") or cfg.fee.currency).strip() or "BDT"
+        cfg.fee.vat_enabled = form.get("vat_enabled") == "on"
+        cfg.fee.vat_rate = number("vat_rate", cfg.fee.vat_rate * 100) / 100.0
+        cfg.fee.vat_mode = form.get("vat_mode", cfg.fee.vat_mode)
+
+        cfg.product.product = (form.get("product") or cfg.product.product).strip()
+        cfg.product.card_validity_years = int(number("validity", cfg.product.card_validity_years))
+        cfg.product.waiver_enabled = form.get("waiver_enabled") == "on"
+        for year in list(cfg.product.waiver_schedule):
+            cfg.product.waiver_schedule[year] = int(number(f"waiver_{year}",
+                                                           cfg.product.waiver_schedule[year]))
+        cfg.aging.stop_on_status_enabled = form.get("aging_enabled") == "on"
+        cfg.use_catalogue = form.get("use_catalogue") == "on"
+
+        # Each product's own fee, plastic fee, VAT treatment and waiver rule.
+        # The VAT rate stays one figure for everyone, on the left.
+        for key, profile in cfg.catalogue.items():
+            profile.annual_fee = number(f"p_{key}_fee", profile.annual_fee)
+            profile.replacement_fee = number(f"p_{key}_plastic", profile.replacement_fee)
+            profile.validity_years = max(1, int(number(f"p_{key}_validity",
+                                                       profile.validity_years)))
+            profile.vat_enabled = form.get(f"p_{key}_vat") == "on"
+            mode = form.get(f"p_{key}_mode", profile.vat_mode)
+            profile.vat_mode = mode if mode in ("exclusive", "inclusive") else profile.vat_mode
+            profile.waiver_enabled = form.get(f"p_{key}_waiver") == "on"
+            for year in (1, 2, 3, 4):
+                share = int(number(f"p_{key}_y{year}", profile.waiver_schedule.get(year, 100)))
+                profile.waiver_schedule[year] = max(0, min(100, share))
+
+        flash("Configuration saved.", "ok")
+        return redirect(url_for("config_page"))
+
+    sample = calculate(cfg, date(2025, 3, 1), date(2025, 3, 15))
+    return render_template("config.html", cfg=cfg, sample=sample,
+                           years=sorted(cfg.product.waiver_schedule),
+                           catalogue=cfg.catalogue,
+                           vat_rate_pct=int(round(cfg.fee.vat_rate * 100)))
+
+
+@app.route("/validation.html")
+@login_required
+def validation_page():
+    data = state()
+    store, cfg = data["store"], data["config"]
+    terms = _workbook_terms(cfg)
+    report = replay(store.schedule, store.reference_deductions, terms)
+    return render_template(
+        "validation.html", report=report, cfg=cfg,
+        fee=terms.fee.annual_fee, currency=terms.fee.currency,
+        fee_changed=round(terms.fee.annual_fee, 2) != 5000.00)
+
+
+@app.route("/appearance.html", methods=["GET", "POST"])
+@login_required
+def appearance_page():
+    user = current_user()
+    if request.method == "POST":
+        if request.form.get("action") == "reset":
+            appearance.reset(user)
+            flash("Appearance reset to the defaults.", "ok")
+        else:
+            appearance.save(user, {
+                "accent": request.form.get("accent", ""),
+                "button_color": ("" if request.form.get("button_follows") == "on"
+                                 else request.form.get("button_color", "")),
+                "background": ("" if request.form.get("background_default") == "on"
+                               else request.form.get("background", "")),
+                "font": request.form.get("font", ""),
+                "shape": request.form.get("shape", ""),
+            })
+            flash("Appearance saved.", "ok")
+        return redirect(url_for("appearance_page"))
+
+    prefs = appearance.get(user)
+    return render_template("appearance.html", prefs=prefs,
+                           summary=appearance.summary(prefs),
+                           presets=appearance.ACCENT_PRESETS,
+                           backgrounds=appearance.BACKGROUND_PRESETS,
+                           fonts=appearance.FONTS,
+                           shapes=appearance.SHAPES)
+
+
+@app.route("/account.html", methods=["GET", "POST"])
+@login_required
+def account_page():
+    if request.method == "POST":
+        result = auth.change_password(current_user(),
+                                      request.form.get("current", ""),
+                                      request.form.get("new", ""),
+                                      request.form.get("confirm", ""))
+        flash(result.message, "ok" if result.ok else "error")
+        return redirect(url_for("account_page"))
+    return render_template("account.html", account_count=auth.account_count(),
+                           min_password=auth.MIN_PASSWORD)
+
+
+# --------------------------------------------------------------------- files
+@app.route("/download/<kind>.csv")
+@login_required
+def download(kind: str):
+    store = state()["store"]
+    if kind == "schedule":
+        text = store_mod.rows_to_csv(store.schedule, S.SCHEDULE_COLUMNS)
+        name = "card_holders_fee_schedule.csv"
+    elif kind == "deduction":
+        text = store_mod.rows_to_csv(store.deductions, S.DEDUCTION_COLUMNS)
+        name = "card_holder_fee_deduction.csv"
+    else:
+        abort(404)
+    buffer = io.BytesIO(text.encode("utf-8-sig"))
+    return send_file(buffer, mimetype="text/csv", as_attachment=True, download_name=name)
+
+
+@app.template_filter("pct")
+def pct_filter(value):
+    """A rate as a percentage: 15, or 7.5 when it really is fractional."""
+    n = round(float(value) * 100, 2)
+    return str(int(n)) if n == int(n) else ("%g" % n)
+
+
+@app.template_filter("dshort")
+def deduction_short_filter(column):
+    return S.short_deduction(column)
+
+
+@app.template_filter("short")
+def short_filter(column):
+    """Table headings use the trimmed name; the full one stays in the tooltip."""
+    return S.short(column)
+
+
+@app.template_filter("money")
+def money_filter(value):
+    return _money(value)
+
+
+@app.template_filter("nice_date")
+def nice_date_filter(value):
+    return format_date(value)
+
+
+def main() -> None:
+    auth.ensure_seed_accounts()
+    banner = "=" * 62
+    print(banner)
+    print("  Annual Fee Recurring Engine")
+    print(banner)
+    print(f"  Open:  http://127.0.0.1:{PORT}/login.html")
+    if auth.demo_accounts_allowed():
+        print("  Demo:  admin / rfc@2025   or   operator / fee@2025")
+    print("  Stop:  Ctrl+C")
+    print(banner, flush=True)
+    app.run(host="127.0.0.1", port=PORT, debug=False, use_reloader=False)
+
+
+if __name__ == "__main__":
+    main()

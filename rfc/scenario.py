@@ -1,0 +1,244 @@
+"""What actually happened to a card on a given cycle.
+
+The workbook carries the story in Reason/Remarks and Card Replacement date:
+a first activation, a routine cycle, a damaged card replaced, or a card that
+expired and was renewed. This module reads that text and names the scenario,
+so the deduction table and the engine can both label a row the same way.
+
+Nothing here invents a rule. It classifies what the sheet already says, and
+the engine falls back to classifying from the record's own dates when a row
+carries no remarks.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from . import schema as S
+from .dateutils import format_date, parse_date
+
+# key -> (label, pill kind, what it means)
+SCENARIOS = {
+    "activation": ("First activation", "ok",
+                   "The first annual fee, charged on the card activation date."),
+    "scheduled": ("Scheduled", "ok",
+                  "A routine annual cycle on the billing-cycle day."),
+    "lost": ("Lost card replaced", "note",
+             "The card was reported lost and suspended. A new plastic with a different PAN "
+             "is issued; the anniversary date will be unchanged, so the paid period still "
+             "stands."),
+    "replacement": ("Replacement card", "note",
+                    "While card damaged, lost or replaced, a new PAN is issued; but "
+                    "the anniversary date will be unchanged, so the paid period still "
+                    "stands."),
+    "upgrade": ("Product upgrade", "note",
+                "The card holder moved up to a higher product. The card is re-issued "
+                "against a new anniversary, the unused months of the old product's year "
+                "are refunded first, and the new product's annual fee is deducted after "
+                "it, at the same end of day."),
+    "downgrade": ("Product downgrade", "note",
+                  "The card holder moved down to a lower product. It settles exactly as "
+                  "an upgrade does, and in the same order: the card is re-issued against "
+                  "a new anniversary, the unused months of the old product's year are "
+                  "refunded first, and the new product's annual fee is deducted after "
+                  "it, at the same end of day."),
+    "change": ("Product change", "note",
+               "The card holder moved to a different product of the same standing. The "
+               "unused months of the old product's year are refunded first, and the new "
+               "product's annual fee is deducted after it, at the same end of day."),
+    "renewal": ("Renewal after expiry", "note",
+                "While a card is expired, a renewed card will be issued. Annual Fee "
+                "charging will be halted until the renewed card is activated."),
+    "halted": ("Collection halted", "fail",
+               "The due date has passed but the renewed card is not activated yet. "
+               "The cycle is picked up on the first run after activation."),
+    "no_charge": ("No annual fee", "skip",
+                  "Nothing was charged on this cycle."),
+    "unknown": ("Cycle", "skip", "No scenario text on this row."),
+}
+
+# The three keys a product move can land on, in the order the text names them:
+# "downgrade" is tested first because "upgrade" is a word in its own right and
+# would otherwise swallow a sheet that says "upgradation / downgradation".
+MOVE_KEYS = ("upgrade", "downgrade", "change")
+
+
+def move_key(row: dict, config=None, text: str = "") -> str:
+    """Which way this row moved: up, down, or across.
+
+    The configuration knows it outright - it holds what each product is worth -
+    so it answers wherever a screen has one to hand. Where it has not, as on a
+    deduction row read straight out of a sheet, the row's own words say it.
+    """
+    old = str(row.get(S.UPGRADE_FROM, "") or "").strip()
+    new = str(row.get(S.PRODUCT, "") or "").strip()
+    if config is not None and old and new:
+        kind = config.move_kind(old, new)
+        return kind if kind in MOVE_KEYS else "change"
+    low = (text or "").lower()
+    if "downgrad" in low:
+        return "downgrade"
+    if "upgrad" in low:
+        return "upgrade"
+    return "change"
+
+
+_FEE_RE = re.compile(r"(?:BDT|Tk\.?|৳)\s*([\d,]+(?:\.\d{1,2})?)", re.I)
+_DATE_RE = re.compile(r"([A-Z][a-z]+ \d{1,2},\s*\d{4})")
+
+
+@dataclass
+class Scenario:
+    key: str = "unknown"
+    label: str = "Cycle"
+    kind: str = "skip"
+    meaning: str = ""
+    remarks: str = ""
+    replacement_note: str = ""
+    plastic_fee: str = ""        # e.g. "BDT 150"
+    plastic_date: str = ""       # e.g. "November 20, 2026"
+    extras: list = field(default_factory=list)
+
+    @property
+    def tooltip(self) -> str:
+        """Everything the removed columns used to show, on one hover."""
+        parts = []
+        if self.meaning:
+            parts.append(self.label + " - " + self.meaning)
+        if self.remarks:
+            parts.append("Reason / Remarks: " + self.remarks)
+        if self.replacement_note:
+            parts.append("Card replacement: " + self.replacement_note)
+        return "\n\n".join(parts)
+
+    @property
+    def has_detail(self) -> bool:
+        return bool(self.remarks or self.replacement_note)
+
+
+def _classify(text: str, has_fee: bool) -> str:
+    low = (text or "").lower()
+    if not low.strip():
+        return "scheduled" if has_fee else "unknown"
+    # order matters: a lost or damaged card is a replacement even though the
+    # renewal wording also mentions a replacement fee.
+    # A product upgrade is read before a replacement: the plastic is re-issued
+    # either way, but only an upgrade changes what the card costs.
+    if "downgrad" in low:
+        return "downgrade"
+    if "upgrad" in low:
+        return "upgrade"
+    if "lost" in low or "stolen" in low:
+        return "lost"
+    if "damage" in low:
+        return "replacement"
+    if "expired" in low or "expiry date that falls" in low or "renew" in low:
+        return "renewal"
+    if "on card activation date" in low or "card activation date" in low:
+        return "activation"
+    if "scheduled" in low:
+        return "scheduled"
+    if "no fee will be charged" in low or "not activated" in low:
+        return "scheduled" if has_fee else "no_charge"
+    return "scheduled" if has_fee else "no_charge"
+
+
+def from_row(row: dict, config=None) -> Scenario:
+    """Read a deduction row's own words."""
+    remarks = str(row.get(S.REMARKS, "") or "").strip()
+    replacement = str(row.get(S.REPLACEMENT, "") or "").strip()
+    amount = (str(row.get(S.BANK_FEE, "") or "").strip()
+              or str(row.get(S.PLASTIC_FEE, "") or "").strip())
+    has_fee = bool(amount)
+
+    upgraded_from = str(row.get(S.UPGRADE_FROM, "") or "").strip()
+    refund = str(row.get(S.REFUND, "") or "").strip()
+
+    # A plastic card fee says what it is in the Fee Type column.
+    if str(row.get(S.FEE_TYPE, "")).strip().lower() == "replacement fee":
+        blob = (remarks + " " + str(row.get(S.CARD_STATUS, ""))).lower()
+        key = "lost" if ("lost" in blob or "stolen" in blob) else "replacement"
+    elif upgraded_from or refund:
+        # The row says it itself: a product it came from, or money paid back.
+        key = move_key(row, config, remarks)
+    else:
+        key = _classify(remarks + " " + replacement, has_fee)
+        if not has_fee and key in ("scheduled", "unknown"):
+            key = "no_charge"
+
+    label, kind, meaning = SCENARIOS[key]
+    sc = Scenario(key=key, label=label, kind=kind, meaning=meaning,
+                  remarks=remarks, replacement_note=replacement)
+
+    source = replacement or remarks
+    fee = _FEE_RE.search(source)
+    if fee:
+        sc.plastic_fee = "BDT " + fee.group(1)
+    when = _DATE_RE.search(replacement) or (_DATE_RE.search(remarks) if "EOD" in remarks else None)
+    if when:
+        sc.plastic_date = when.group(1)
+    if key in MOVE_KEYS:
+        line = SCENARIOS[key][0]
+        if upgraded_from:
+            line += " from " + upgraded_from + " to " + str(row.get(S.PRODUCT, "")).strip()
+        if refund:
+            line += (": BDT " + refund + " of the unused " + (upgraded_from or "old product")
+                     + " year is refunded first, then the annual fee is deducted")
+        sc.extras.append(line)
+    if sc.plastic_fee:
+        # The rule, not this one row's date: the fee falls due at end of day on
+        # the day the new plastic is issued, whether replaced or renewed.
+        sc.extras.append(
+            "Plastic card fee " + sc.plastic_fee + " will be charged at EOD on the plastic "
+            "card issue date for card replacement or renewal")
+    return sc
+
+
+def from_record(row: dict, decision_value: str, config=None) -> Scenario:
+    """Name the scenario for a schedule record the engine has just judged.
+
+    Schedule rows carry no remarks, so this reads the record's own dates: a
+    card activated after the last charge, with the period already paid, is a
+    replacement or a renewal rather than a missed cycle.
+    """
+    decision = (decision_value or "").lower()
+
+    # A card carrying an unsettled product move is on its move cycle, whatever
+    # else the dates would say about it.
+    if str(row.get(S.UPGRADE_FROM, "") or "").strip() and "not" not in decision:
+        key = move_key(row, config)
+        label, kind, meaning = SCENARIOS[key]
+        sc = Scenario(key=key, label=label, kind=kind, meaning=meaning)
+        sc.extras.append(
+            "Moving from " + str(row.get(S.UPGRADE_FROM, "")).strip() + " to "
+            + str(row.get(S.PRODUCT, "")).strip()
+            + ": the unused months of the old product's year are refunded at EOD on "
+            + format_date(row.get(S.NEXT_DUE))
+            + ", and the new product's annual fee is deducted after it.")
+        return sc
+
+    if "halted" in decision:
+        key = "halted"
+    elif "first fee" in decision:
+        key = "activation"
+    elif "due" in decision and "not" not in decision:
+        key = "scheduled"
+    else:
+        key = "no_charge"
+        activation = parse_date(row.get(S.ACTIVATION))
+        last_charged = parse_date(row.get(S.LAST_CHARGED))
+        expiry = parse_date(row.get(S.EXPIRY))
+        status = str(row.get(S.CARD_STATUS, "")).strip().lower()
+        if activation and last_charged and activation > last_charged:
+            # the card on the record was issued after the last fee was taken
+            key = "renewal" if (expiry and activation < expiry and status != "active") \
+                else "replacement"
+
+    label, kind, meaning = SCENARIOS[key]
+    sc = Scenario(key=key, label=label, kind=kind, meaning=meaning)
+
+    activation = parse_date(row.get(S.ACTIVATION))
+    if key in ("replacement", "renewal") and activation:
+        sc.extras.append("Card activated " + format_date(activation)
+                         + "; the paid period still covers this date, so no annual fee.")
+    return sc

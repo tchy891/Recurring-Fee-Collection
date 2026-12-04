@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Validation &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}VALIDATION{% endblock %}
+{% block crumb %}Replay &rarr; Compare &rarr; Report{% endblock %}
+{% block content %}
+  <p class="page-sub">Replay the scenario from the opening record and compare with the
+     deduction sheet supplied with the workbook.</p>
+
+  <div class="metrics">
+    <div class="metric"><div class="label">Reference rows checked</div>
+      <div class="value">{{ report.total }}</div></div>
+    <div class="metric"><div class="label">Rows reproduced exactly</div>
+      <div class="value">{{ report.passed }} of {{ report.total }}</div></div>
+  </div>
+
+  <div class="note">
+    Replayed on the workbook&rsquo;s own terms: the flat fee of
+    <b>{{ currency }} {{ fee|money }}</b>, <b>no VAT</b> and <b>no waiver</b>, because that is how
+    the reference sheet was recorded. Turning VAT, the waiver schedule or per-product pricing on
+    for the engine therefore does not disturb this comparison &mdash; it checks the dates, the
+    cycles and the amount, not today&rsquo;s switches.
+    {% if fee_changed %}
+      The configured fee has been changed from 5,000.00 on the
+      <a href="/config.html">Configuration</a> page, so the amounts below will differ.
+    {% endif %}
+  </div>
+
+  <h3>Row by row</h3>
+  {% for check in report.checks %}
+    <div class="panel">
+      <p style="margin:0 0 8px"><b>{{ check.processing_date|nice_date }}</b>
+        &nbsp;<span class="pill {% if check.passed %}ok{% else %}fail{% endif %}">
+          {% if check.passed %}Reproduced{% else %}Differs{% endif %}</span></p>
+
+      {% if check.produced != check.expected_fee %}
+        <div class="danger">Engine produced a charge: {{ check.produced }};
+          the reference row has a fee: {{ check.expected_fee }}.</div>
+      {% endif %}
+
+      {% if check.matches %}
+        <p class="hint" style="margin-top:0">Matched: {{ check.matches|join(", ") }}</p>
+      {% endif %}
+
+      {% for column, ref, got in check.differences %}
+        <div class="step skip"><b>{{ column }}</b>
+          <span>reference: {{ ref or "blank" }} &nbsp;|&nbsp; engine: {{ got or "blank" }}</span></div>
+      {% endfor %}
+
+      {% for column, ref, got in check.card_notes %}
+        <p class="hint">CMS field (not owned by the engine) &middot; {{ column }}:
+          reference <b>{{ ref }}</b>, engine carried <b>{{ got }}</b></p>
+      {% endfor %}
+    </div>
+  {% endfor %}
+
+  {% if report.open_questions %}
+    <h3>Open question for the business</h3>
+    {% for column, instances in report.open_questions %}
+      <div class="note"><b>{{ column }}</b> &mdash; the sample fills this in for the early cycles
+        and leaves it blank for the last {{ instances|length }}. No rule in the workbook explains
+        when it stops, so the engine fills it in consistently (charge date to the end of the
+        anniversary month). Confirm the intended rule.</div>
+    {% endfor %}
+  {% endif %}
+{% endblock %}

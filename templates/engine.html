@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Recurring Fee Engine &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}RECURRING FEE ENGINE{% endblock %}
+{% block crumb %}Filter &rarr; Calculate &rarr; Deduct &rarr; Record &rarr; Advance{% endblock %}
+{% block content %}
+  <p class="page-sub">Filter the schedule by next due date, calculate, deduct, record, advance.</p>
+
+
+  <div class="panel" style="border-left:3px solid var(--accent)">
+    <h4 style="margin-top:0">Calculating on</h4>
+    <div class="metrics" style="margin-bottom:8px">
+      <div class="metric"><div class="label">Data source</div>
+        <div class="value" style="font-size:15px">{{ store.source_name or 'nothing loaded' }}</div></div>
+      <div class="metric"><div class="label">Records</div>
+        <div class="value">{{ store.schedule|length }}</div></div>
+      <div class="metric"><div class="label">Fee basis</div>
+        <div class="value" style="font-size:15px">
+          {% if cfg.use_catalogue %}Per-product profiles{% else %}Single configuration{% endif %}</div></div>
+      <div class="metric metric--wide"><div class="label">Products &middot; VAT treatment</div>
+        <div class="value prodvats">
+          {% for name, vat in products %}
+            <span class="prodvat"><b>{{ name }}</b><span class="pill note">{{ vat }}</span></span>
+          {% else %}&mdash;{% endfor %}</div></div>
+    </div>
+    <p class="page-sub" style="margin:0;max-width:none">
+      {% if cfg.use_catalogue %}
+        Each card uses its own <a href="/config.html">product profile</a>: fee, VAT and waiver.
+      {% else %}
+        Every card: {{ cfg.fee.currency }} {{ cfg.fee.annual_fee|money }}, {% if cfg.fee.vat_enabled %}{{ (cfg.fee.vat_rate * 100)|round|int }}% VAT {{ cfg.fee.vat_mode }}{% else %}no VAT{% endif %}, {% if cfg.product.waiver_enabled %}waiver {% for y, pct in cfg.product.waiver_schedule|dictsort %}{{ pct }}{% if not loop.last %}/{% endif %}{% endfor %}% by card year{% else %}no waiver{% endif %}.
+      {% endif %}
+      Change the sheet on <a href="/schedule.html">Card Holders Fee Schedule</a>.
+    </p>
+  </div>
+
+  <p class="page-sub" style="margin:-10px 0 16px;max-width:none">
+     New to this? <a href="/howitworks.html">How the Recurring Fee Engine Works</a> explains the
+     complete seven-step process, including fee calculation, VAT computation, and waiver
+     handling.</p>
+
+  <div class="runpreview">
+    <div class="runpreview__head">
+      <span class="flowrecord__k">This run</span>
+      <b>{{ proc_date|nice_date }}</b>
+      <span class="pill {{ 'ok' if will_charge else 'skip' }}">
+        {{ will_charge }} to charge</span>
+      <span class="pill skip">{{ will_skip }} skipped</span>
+      <span class="grow"></span>
+      <span class="flowrecord__k tip" tabindex="0"
+            data-tip="What actually leaves the card holder accounts on this date.&#10;Where a product upgrade or downgrade pays unused months back at the same end of day, that refund is already taken off this figure; the record it belongs to names it.">Total to deduct</span>
+      <b class="runpreview__amt">{{ cfg.fee.currency }} {{ run_total|money }}</b>
+    </div>
+
+    {% if showcase %}
+      <p class="page-sub" style="margin:10px 0 8px">First record this run will take:</p>
+      <div class="flowrecord" style="margin-bottom:0">
+        <div class="flowrecord__who">
+          <span class="flowrecord__k">Record</span>
+          <b>{{ showcase.holder }}</b>
+          <span class="pill note">{{ showcase.product }}</span>
+          <span class="pill ok">{{ showcase.decision }}</span>
+        </div>
+        <div class="flowrecord__grid">
+          <div><span>Anniversary</span><b>{{ showcase.anniversary }}</b></div>
+          <div><span>Next due</span><b>{{ showcase.next_due }}</b></div>
+          <div><span>Card year</span><b>Year {{ showcase.year }}</b></div>
+          <div><span>VAT treatment</span><b>{{ showcase.vat }}</b></div>
+          <div><span>Waiver</span>
+            <b class="tip" tabindex="0" data-tip="{{ showcase.waiver.tip }}">
+              {{ showcase.waiver.label }}</b></div>
+          {% if showcase.refund %}
+            <div><span>Refunded first &middot; unused {{ showcase.upgraded_from }}</span>
+              <b class="flowrecord__amt">&minus; {{ showcase.currency }}
+                 {{ showcase.refund|money }}</b></div>
+          {% endif %}
+          <div><span>Will be deducted</span>
+            <b class="flowrecord__amt">{{ showcase.currency }} {{ showcase.charged|money }}</b></div>
+          {% if showcase.refund %}
+            <div><span>Net out of the account</span>
+              <b class="flowrecord__amt">{{ showcase.currency }}
+                 {{ showcase.net_taken|money }}</b></div>
+          {% endif %}
+        </div>
+      </div>
+    {% else %}
+      <p class="page-sub" style="margin:10px 0 0">Nothing is due on this date. Set another
+         processing date below and press <b>Show this date</b> &mdash; that looks at the
+         date without charging anything.</p>
+    {% endif %}
+  </div>
+
+  {% if repeated %}
+    <div class="warn">
+      The loaded sheet holds {{ repeated.count }} rows for
+      <b>{{ repeated.holder }} &middot; {{ repeated.fee_type }}</b> &mdash; successive snapshots of
+      the same card, not separate cards. Running the engine as-is charges each snapshot once.
+      Use <b>Reset to opening record</b> below to replay the timeline from the start.
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <!-- post to the bare path: the address may still carry an older run's
+         dates, and they must not come back with the form -->
+    <form method="post" action="/engine.html">
+      <div class="row">
+        <div class="field">
+          <label for="proc_date"><span class="tip tip--wide" tabindex="0"
+            data-tip="The date the engine runs.&#10;&#8226; Run engine for this date processes that one date only.&#10;&#8226; It does not reach into future dates.&#10;Example: with the processing date on November 1, 2026, only November 1 is processed.">Processing date (Current Date / Today)</span></label>
+          <input type="date" id="proc_date" name="proc_date" value="{{ proc_date.isoformat() }}">
+        </div>
+        <div class="field">
+          <label for="horizon"><span class="tip tip--wide" tabindex="0"
+            data-tip="The last date to simulate up to.&#10;&#8226; Run whole scenario repeats the nightly run, one after another.&#10;&#8226; Each pass finds when the next fee is due, deducts it, moves the next due date on, and carries on until it reaches this date.&#10;Example: processing date November 1, 2026 and run-to date November 5, 2026 simulates every scheduled activity between the two, then stops.">Run-to date (scenario horizon)</span></label>
+          <input type="date" id="horizon" name="horizon" value="{{ horizon.isoformat() }}">
+        </div>
+      </div>
+      <div class="check">
+        <input type="checkbox" id="tms_fail" name="tms_fail" {% if not tms_ok %}checked{% endif %}>
+        <label for="tms_fail">Simulate TMS failure &mdash; the deduction is declined and the
+          schedule is not advanced.</label>
+      </div>
+      <div class="btn-row">
+        <button class="btn tip--wide" type="submit" name="action" value="preview"
+                formnovalidate
+                data-tip="Shows what the engine would do on the Processing date, and takes nothing.&#10;The page reads the date off the address, so a date typed above is only looked at once it is submitted - this is the button that submits it without charging.">Show this date</button>
+        <button class="btn primary tip--wide" type="submit" name="action" value="run"
+                data-tip="Runs the engine once for the selected Processing date.&#10;Collects all fees due on or before that date, records deductions and updates the next due dates.">Run engine for this date</button>
+        <button class="btn tip--wide" type="submit" name="action" value="scenario"
+                data-tip="Automatically runs the engine date by date, skipping days with no fees due, until the Run-to date.&#10;Simulates the card&rsquo;s fee history in one go.">Run whole scenario</button>
+        <button class="btn tip--wide {% if last_action == 'reset' %}is-held{% endif %}"
+                type="submit" name="action" value="reset"
+                data-tip="Resets the scenario to the first record in the loaded schedule.&#10;Clears deduction records and run history so the scenario can be replayed from the beginning.">Reset to opening record</button>
+      </div>
+    </form>
+  </div>
+
+  <h3>Records examined on {{ proc_date|nice_date }}</h3>
+  {% for item in results %}
+    {% set ev = item.evaluation %}
+    {% if ev.chargeable %}
+      {% set kind = "ok" %}
+    {% elif "Stopped" in ev.decision.value or "Incomplete" in ev.decision.value %}
+      {% set kind = "fail" %}
+    {% else %}
+      {% set kind = "skip" %}
+    {% endif %}
+    <div class="panel">
+      <p style="margin:0 0 10px">
+        <b>{{ item.row.get("Card Holder", "?") }} &middot;
+           {{ item.row.get("Product", "") }} &middot;
+           {{ item.row.get("Fee Type", "") }}</b>
+        &nbsp;<span class="pill {{ kind }}">{{ ev.decision.value }}</span>
+        &nbsp;<span class="pill {{ item.sc.kind }}" title="{{ item.sc.meaning }}">{{ item.sc.label }}</span>
+        {% if item.refund %}
+          &nbsp;<span class="pill note tip" tabindex="0"
+                data-tip="{{ item.sc.label }}: the unused months of this card&rsquo;s {{ item.upgraded_from }} year, paid back to the card holder at end of day before the {{ item.row.get('Product', '') }} annual fee is deducted. An upgrade and a downgrade settle in that same order.&#10;{{ cfg.fee.currency }} {{ item.refund|money }} back, then {{ cfg.fee.currency }} {{ item.breakdown.amount|money if item.breakdown else '0.00' }} out &mdash; net {{ cfg.fee.currency }} {{ item.net|money }} out of the account."
+                >&minus; {{ cfg.fee.currency }} {{ item.refund|money }} refunded first</span>
+        {% endif %}
+      </p>
+      {% for extra in item.sc.extras %}
+        <p class="page-sub" style="margin:0 0 10px">{{ extra }}</p>
+      {% endfor %}
+
+      {% if item.breakdown %}
+        {% set b = item.breakdown %}
+        <div class="metrics">
+          <div class="metric"><div class="label">Charged</div>
+            <div class="value">{{ b.currency }} {{ b.amount|money }}</div></div>
+          <div class="metric"><div class="label">Fee part</div>
+            <div class="value">{{ b.fee_component|money }}</div></div>
+          <div class="metric"><div class="label">VAT part</div>
+            <div class="value">{{ b.vat_component|money }}</div></div>
+          <div class="metric"><div class="label">Waived</div>
+            <div class="value">{{ b.waived|money }}</div></div>
+          {% if item.refund %}
+            <div class="metric"><div class="label">Refunded first
+                &middot; unused {{ item.upgraded_from }}</div>
+              <div class="value">&minus; {{ item.refund|money }}</div></div>
+            <div class="metric"><div class="label">Net out of the account</div>
+              <div class="value">{{ item.net|money }}</div></div>
+          {% endif %}
+        </div>
+      {% endif %}
+
+      {% for note in item.result.warnings %}<div class="warn">{{ note }}</div>{% endfor %}
+
+      {% for title, detail in item.result.trail %}
+        <div class="step {% if not detail %}skip{% endif %}">
+          <b>{{ title }}</b>{% if detail %}<span>{{ detail }}</span>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="panel">No schedule records loaded.</div>
+  {% endfor %}
+
+  {% if history %}
+    <h3>Run history</h3>
+    <div class="panel">
+      {% for when, charged, skipped in history %}
+        <div>{{ when|nice_date }} &mdash; {{ charged }} charged, {{ skipped }} skipped</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}How the Recurring Fee Engine Works &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}HOW THE RECURRING FEE ENGINE WORKS{% endblock %}
+{% block crumb %}Filter &rarr; Calculate &rarr; VAT &rarr; Waiver &rarr; Deduct &rarr; Record &rarr; Update{% endblock %}
+{% block content %}
+  <p class="page-sub" style="max-width:none">The whole engine, start to finish: every step, what
+     it reads and writes, and the arithmetic behind the fee, VAT and the waiver &mdash; always from
+     the file you have loaded and the settings on <a href="/config.html">Configuration</a>.</p>
+
+  {% include "_flow_chain.html" %}
+
+  {% include "_calc_diagram.html" %}
+
+  <div class="panel">
+    <h4 style="margin-top:0">Where to go next</h4>
+    <p class="page-sub" style="margin:0">
+      Run it on real records from the
+      <a href="/engine.html">Recurring Fee Engine</a> page, load or change the input on
+      <a href="/schedule.html">Card Holders Fee Schedule</a>, and see what it collected on
+      <a href="/deduction.html">Card Holder Fee Deduction</a>.</p>
+  </div>
+{% endblock %}

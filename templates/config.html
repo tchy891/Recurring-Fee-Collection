@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}Configuration &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}CONFIGURATION{% endblock %}
+{% block crumb %}Fee / Charge &rarr; Product &rarr; VAT &rarr; Aging{% endblock %}
+{% block content %}
+  <p class="page-sub">The stores the calculation step reads: fee/charge, product, VAT and aging.</p>
+
+  <div class="note">Defaults: a Platinum annual fee of BDT 5,000.00 with the waiver schedule
+    in force &mdash; year 1 free, year 2 pays 20%, year 3 50%, year 4 the full amount &mdash;
+    and VAT off until a treatment is chosen. The <a href="/validation.html">Validation</a> page
+    always replays the sample workbook on its own terms (flat fee, no VAT, no waiver), so
+    changing these does not disturb that comparison.</div>
+
+  <form method="post">
+    <div class="cards">
+      <div class="panel">
+        <h4 style="margin-top:0">Fee / Charge Configuration</h4>
+        <div class="field"><label for="annual_fee">Annual fee</label>
+          <input type="number" step="0.01" id="annual_fee" name="annual_fee"
+                 value="{{ "%.2f"|format(cfg.fee.annual_fee) }}"></div>
+        <div class="field"><label for="replacement_fee">Replacement / plastic card fee</label>
+          <input type="number" step="0.01" id="replacement_fee" name="replacement_fee"
+                 value="{{ "%.2f"|format(cfg.fee.replacement_fee) }}"></div>
+        <div class="field"><label for="currency">Currency</label>
+          <input type="text" id="currency" name="currency" value="{{ cfg.fee.currency }}"></div>
+        <div class="check">
+          <input type="checkbox" id="vat_enabled" name="vat_enabled"
+                 {% if cfg.fee.vat_enabled %}checked{% endif %}>
+          <label for="vat_enabled">Apply VAT</label>
+        </div>
+        <div class="row">
+          <div class="field"><label for="vat_rate">VAT rate (%)</label>
+            <input type="number" step="0.5" id="vat_rate" name="vat_rate"
+                   value="{{ "%.1f"|format(cfg.fee.vat_rate * 100) }}"></div>
+          <div class="field"><label for="vat_mode">VAT treatment</label>
+            <select id="vat_mode" name="vat_mode">
+              <option value="exclusive"
+                {% if cfg.fee.vat_mode == "exclusive" %}selected{% endif %}>
+                Exclusive &mdash; VAT added on top</option>
+              <option value="inclusive"
+                {% if cfg.fee.vat_mode == "inclusive" %}selected{% endif %}>
+                Inclusive &mdash; amount already contains VAT</option>
+            </select></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h4 style="margin-top:0">Product Configuration</h4>
+        <div class="field"><label for="product">Product</label>
+          <input type="text" id="product" name="product" value="{{ cfg.product.product }}"></div>
+        <div class="field"><label for="validity">Card validity (years)</label>
+          <input type="number" id="validity" name="validity"
+                 value="{{ cfg.product.card_validity_years }}"></div>
+        <div class="check">
+          <input type="checkbox" id="waiver_enabled" name="waiver_enabled"
+                 {% if cfg.product.waiver_enabled %}checked{% endif %}>
+          <label for="waiver_enabled">Apply waiver rule</label>
+        </div>
+        <p class="hint" style="margin-top:0">Percentage of the fee the customer pays in each
+           year of the card&rsquo;s life.</p>
+        <div class="row">
+          {% for year in years %}
+            <div class="field"><label for="waiver_{{ year }}">Year {{ year }}</label>
+              <input type="number" min="0" max="100" id="waiver_{{ year }}"
+                     name="waiver_{{ year }}" value="{{ cfg.product.waiver_schedule[year] }}"></div>
+          {% endfor %}
+        </div>
+
+        <h4>Aging System</h4>
+        <div class="check">
+          <input type="checkbox" id="aging_enabled" name="aging_enabled"
+                 {% if cfg.aging.stop_on_status_enabled %}checked{% endif %}>
+          <label for="aging_enabled">Name the aging system as the reason a non-active card
+            is not charged, for the statuses listed above. The annual fee is only ever taken
+            from a card that is Active either way - a card that is Inactive, lost marked,
+            terminated, blocked or closed keeps its next due date until it is back in force.
+            With this on, the engine reports the stop as an aging decision.</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h4 style="margin-top:0">Per-product pricing</h4>
+      <div class="check">
+        <input type="checkbox" id="use_catalogue" name="use_catalogue"
+               {% if cfg.use_catalogue %}checked{% endif %}>
+        <label for="use_catalogue">Price each card from its own product profile below.
+          With this off, every card is priced from the single Fee/Charge and Product
+          configuration above &mdash; which is what reproduces the C001 workbook at a flat
+          5,000.00.</label>
+      </div>
+      <p class="hint" style="margin:-4px 0 12px">A <b>product upgrade or downgrade</b>
+        reads these profiles twice: the fee below is what the re-issued card is charged
+        from its new anniversary, and a twelfth of the old product&rsquo;s fee is what each
+        unused month of its paid year is refunded at. Which way the move goes is read from
+        these fees too &mdash; Platinum to Signature is an upgrade, Signature to Platinum a
+        downgrade &mdash; and it changes nothing but the name: both refund the unused
+        months first and deduct the new fee after. With per-product pricing off there is
+        one fee for every product, so a move still refunds the unused months but deducts
+        the same flat amount.</p>
+      <div class="prodgrid">
+        {% for name, pr in catalogue.items() %}
+          <div class="prodcard">
+            <h5>{{ pr.name }}</h5>
+
+            <div class="row">
+              <div class="field">
+                <label for="p_{{ name }}_fee">Annual fee</label>
+                <input type="number" step="0.01" min="0" id="p_{{ name }}_fee"
+                       name="p_{{ name }}_fee" value="{{ "%.2f"|format(pr.annual_fee) }}">
+              </div>
+              <div class="field">
+                <label for="p_{{ name }}_plastic">Replacement / plastic card fee</label>
+                <input type="number" step="0.01" min="0" id="p_{{ name }}_plastic"
+                       name="p_{{ name }}_plastic"
+                       value="{{ "%.2f"|format(pr.replacement_fee) }}">
+              </div>
+              <div class="field">
+                <label for="p_{{ name }}_validity">Card validity (years)</label>
+                <input type="number" min="1" max="10" id="p_{{ name }}_validity"
+                       name="p_{{ name }}_validity" value="{{ pr.validity_years }}">
+              </div>
+            </div>
+
+            <div class="check">
+              <input type="checkbox" id="p_{{ name }}_vat" name="p_{{ name }}_vat"
+                     {% if pr.vat_enabled %}checked{% endif %}>
+              <label for="p_{{ name }}_vat">Apply VAT at the rate set on the left</label>
+            </div>
+            <div class="field">
+              <label for="p_{{ name }}_mode">VAT treatment</label>
+              <select id="p_{{ name }}_mode" name="p_{{ name }}_mode">
+                <option value="exclusive"
+                  {% if pr.vat_mode == "exclusive" %}selected{% endif %}>
+                  Exclusive &mdash; VAT added on top</option>
+                <option value="inclusive"
+                  {% if pr.vat_mode == "inclusive" %}selected{% endif %}>
+                  Inclusive &mdash; the fee already contains VAT</option>
+              </select>
+            </div>
+
+            <div class="check">
+              <input type="checkbox" id="p_{{ name }}_waiver" name="p_{{ name }}_waiver"
+                     {% if pr.waiver_enabled %}checked{% endif %}>
+              <label for="p_{{ name }}_waiver">Apply waiver rule</label>
+            </div>
+            <div class="row">
+              {% for year in [1, 2, 3, 4] %}
+                <div class="field">
+                  <label for="p_{{ name }}_y{{ year }}">Year {{ year }} pays %</label>
+                  <input type="number" min="0" max="100" id="p_{{ name }}_y{{ year }}"
+                         name="p_{{ name }}_y{{ year }}"
+                         value="{{ pr.waiver_schedule.get(year, 100) }}">
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+
+      <p class="page-sub" style="margin:10px 0 0">The year figures are the share of the fee the
+         customer pays in each year of the card&rsquo;s life, taken from the card&rsquo;s own
+         anniversary date &mdash; so 0 means that year is free. The VAT <b>rate</b> is one
+         figure for everyone, set on the left; each product chooses only whether VAT applies
+         and how. These take effect the moment <b>Per-product pricing</b> is on.</p>
+    </div>
+
+    <div class="btn-row" style="margin-top:16px">
+      <button class="btn primary" type="submit">Save configuration</button>
+    </div>
+  </form>
+
+  <h3>What a charge looks like with these settings</h3>
+  <div class="metrics">
+    <div class="metric"><div class="label">Customer charge</div>
+      <div class="value">{{ sample.currency }} {{ sample.amount|money }}</div></div>
+    <div class="metric"><div class="label">Fee component</div>
+      <div class="value">{{ sample.fee_component|money }}</div></div>
+    <div class="metric"><div class="label">VAT component</div>
+      <div class="value">{{ sample.vat_component|money }}</div></div>
+    <div class="metric"><div class="label">Waived</div>
+      <div class="value">{{ sample.waived|money }}</div></div>
+  </div>
+  {% if sample.notes %}
+    <p class="hint">{{ sample.notes|join(" | ") }}</p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,129 @@
+<details class="calcdoc" {% if open %}open{% endif %}>
+  <summary>How the engine calculates: fee, VAT and waiver</summary>
+
+  <p class="page-sub" style="margin:14px 0 6px">
+    The order matters. The VAT treatment decides what the <b>full customer charge</b> is; the
+    waiver is then taken off <b>that</b> figure; the fee and VAT parts are split out of whatever
+    is actually charged. Exclusive and inclusive therefore collect different totals from the
+    same configured amount.</p>
+
+  <figure style="margin:0">
+    <div class="table-wrap" style="padding:14px 10px">
+      <svg class="calcflow" viewBox="0 0 880 700" role="img"
+           aria-label="The calculation: a configured fee, split by VAT treatment into exclusive which adds VAT on top and inclusive which already contains it, giving the gross customer charge; the waiver percentage for the card year is applied to that gross to give the net charge; the net is then split into its fee and VAT parts, and that net is what TMS is asked to deduct.">
+        <defs>
+          <marker id="ca" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+                  orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 Z" fill="currentColor"/>
+          </marker>
+        </defs>
+
+        <!-- what the calculation reads -->
+        <rect class="cf-ref" x="16" y="30" width="196" height="62" rx="9"/>
+        <text class="cf-t cf-muted" x="114" y="55">Fee / Charge Config</text>
+        <text class="cf-s" x="114" y="76">amount &amp; VAT treatment</text>
+
+        <rect class="cf-ref" x="16" y="330" width="196" height="62" rx="9"/>
+        <text class="cf-t cf-muted" x="114" y="355">Product Config</text>
+        <text class="cf-s" x="114" y="376">waiver by card year</text>
+
+        <path class="cf-dash" d="M214,61 L330,61" marker-end="url(#ca)"/>
+        <path class="cf-dash" d="M214,361 L330,361" marker-end="url(#ca)"/>
+
+        <!-- configured fee -->
+        <rect class="cf-box" x="332" y="30" width="250" height="62" rx="9"/>
+        <text class="cf-t" x="457" y="56">Configured fee</text>
+        <text class="cf-s" x="457" y="78">F = {{ worked.base|money }}</text>
+        <path class="cf-line" d="M457,92 L457,122" marker-end="url(#ca)"/>
+
+        <!-- the VAT fork -->
+        <polygon class="cf-dec" points="457,124 575,172 457,220 339,172"/>
+        <text class="cf-t" x="457" y="178">VAT treatment?</text>
+
+        <path class="cf-line" d="M339,172 L190,172 L190,246" marker-end="url(#ca)"/>
+        <text class="cf-edge" x="196" y="164">exclusive</text>
+        <path class="cf-line" d="M575,172 L724,172 L724,246" marker-end="url(#ca)"/>
+        <text class="cf-edge" x="718" y="164" text-anchor="end">inclusive</text>
+
+        <rect class="cf-box" x="52" y="248" width="276" height="76" rx="9"/>
+        <text class="cf-t" x="190" y="275">VAT is added on top</text>
+        <text class="cf-s" x="190" y="297">gross = F &times; (1 + {{ worked.rate|pct }}%)</text>
+        <text class="cf-s cf-strong" x="190" y="316">= {{ worked.gross_exclusive|money }}</text>
+
+        <rect class="cf-box" x="586" y="248" width="276" height="76" rx="9"/>
+        <text class="cf-t" x="724" y="275">F already contains VAT</text>
+        <text class="cf-s" x="724" y="297">gross = F</text>
+        <text class="cf-s cf-strong" x="724" y="316">= {{ worked.gross_inclusive|money }}</text>
+
+        <path class="cf-line" d="M190,324 L190,368 L330,368"/>
+        <path class="cf-line" d="M724,324 L724,368 L584,368"/>
+        <path class="cf-line" d="M457,368 L457,398" marker-end="url(#ca)"/>
+
+        <!-- gross -->
+        <rect class="cf-box" x="332" y="338" width="250" height="60" rx="9"/>
+        <text class="cf-t" x="457" y="364">Gross customer charge</text>
+        <text class="cf-s" x="457" y="385">the full price before any waiver</text>
+
+        <!-- waiver -->
+        <rect class="cf-box cf-accent" x="306" y="430" width="302" height="80" rx="9"/>
+        <text class="cf-t" x="457" y="457">Waiver for this card year</text>
+        <text class="cf-s" x="457" y="479">net = gross &times; payable%</text>
+        <text class="cf-s" x="457" y="498">{% for r in worked.rows %}{% if not loop.first %} &middot; {% endif %}year {{ r.year }} {% if r.pct == 0 %}free{% else %}pays {{ r.pct }}%{% endif %}{% endfor %}</text>
+        <path class="cf-line" d="M457,510 L457,544" marker-end="url(#ca)"/>
+
+        <!-- split -->
+        <rect class="cf-box" x="306" y="546" width="302" height="80" rx="9"/>
+        <text class="cf-t" x="457" y="573">Split what is charged</text>
+        <text class="cf-s" x="457" y="595">fee = net &divide; (1 + {{ worked.rate|pct }}%)</text>
+        <text class="cf-s" x="457" y="614">VAT = net &minus; fee</text>
+        <path class="cf-line" d="M457,626 L457,654" marker-end="url(#ca)"/>
+
+        <text class="cf-t cf-strong" x="457" y="676">TMS is asked to deduct the net charge</text>
+      </svg>
+    </div>
+    <figcaption class="page-sub" style="margin:10px 0 0">
+      The waiver bites on the <b>gross</b>, not the bare fee &mdash; so under exclusive VAT a
+      50% waiver saves the customer VAT too. The split at the end is the same arithmetic in both
+      branches; only the figure going into it differs.
+    </figcaption>
+  </figure>
+
+  <h3 style="margin-top:22px">The same {{ worked.base|money }} through every combination</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th rowspan="2" title="Year of the card's life">Card year</th>
+          <th rowspan="2">Fee / charge rule</th>
+          <th colspan="3" style="text-align:center">VAT exclusive &mdash; gross {{ worked.gross_exclusive|money }}</th>
+          <th colspan="3" style="text-align:center">VAT inclusive &mdash; gross {{ worked.gross_inclusive|money }}</th>
+        </tr>
+        <tr>
+          <th style="text-align:right">Charged</th><th style="text-align:right">Fee part</th><th style="text-align:right">VAT part</th>
+          <th style="text-align:right">Charged</th><th style="text-align:right">Fee part</th><th style="text-align:right">VAT part</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in worked.rows %}
+          <tr>
+            <td>Year {{ r.year }}</td>
+            <td>{% if r.pct == 0 %}Free{% elif r.pct >= 100 %}100% &mdash; no waiver at all
+                {% else %}{{ r.pct }}% of fee / charge{% endif %}</td>
+            <td style="text-align:right"><b>{{ r.exclusive.amount|money }}</b></td>
+            <td style="text-align:right">{{ r.exclusive.fee_component|money }}</td>
+            <td style="text-align:right">{{ r.exclusive.vat_component|money }}</td>
+            <td style="text-align:right"><b>{{ r.inclusive.amount|money }}</b></td>
+            <td style="text-align:right">{{ r.inclusive.fee_component|money }}</td>
+            <td style="text-align:right">{{ r.inclusive.vat_component|money }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="page-sub" style="margin-top:10px">
+    Every figure above is produced by the same calculator the engine runs, at the rate and
+    waiver schedule currently set on the
+    <a href="/config.html">Configuration</a> page &mdash; change them and this table changes.
+    A product with no waiver simply stays on the year-4 row; a product with no VAT charges the
+    bare fee with a zero VAT part.</p>
+</details>

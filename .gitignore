@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Local accounts: password hashes, never commit these
+data/users.json
+data/appearance.json
+
+# Session signing key: generated on first run, keeps sign-ins alive
+# across restarts. Never commit it.
+data/secret.key
+
+# Streamlit local secrets
+.streamlit/secrets.toml
+
+.DS_Store
+Thumbs.db

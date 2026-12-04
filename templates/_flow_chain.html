@@ -1,0 +1,319 @@
+{% set sc = showcase %}
+<details class="calcdoc" open>
+  <summary{% if sc %} class="tip tip--wide" data-tip="Below is a real record from the file you have loaded, priced with VAT and the waiver schedule for its card year in force, so every step has something to show.&#10;Press play to watch it go through, or click any step to read what that step does."{% endif %}>
+    <span class="tiptext">How it works: one record through the engine</span></summary>
+
+  {% if sc %}
+    <div class="flowrecord">
+      <div class="flowrecord__who">
+        <span class="flowrecord__k">Record</span>
+        <b>{{ sc.holder }}</b>
+        <span class="pill note">{{ sc.product }}</span>
+        <span class="pill {{ 'ok' if 'Due' in sc.decision or 'First' in sc.decision else 'skip' }}">{{ sc.decision }}</span>
+      </div>
+      <div class="flowrecord__grid">
+        <div><span>Anniversary</span><b>{{ sc.anniversary }}</b></div>
+        <div><span>Next due</span><b>{{ sc.next_due }}</b></div>
+        <div><span>Card year</span><b>Year {{ sc.year }}</b></div>
+        <div><span>VAT treatment</span><b>{{ sc.vat }}</b></div>
+        <div><span>Waiver this year</span>
+          <b class="tip" tabindex="0" data-tip="{{ sc.waiver.tip }}">{{ sc.waiver.label }}</b></div>
+        <div><span>Gross charge</span><b>{{ sc.currency }} {{ sc.gross|money }}</b></div>
+        <div><span>Waiver takes off</span><b>&minus; {{ sc.waived|money }}</b></div>
+        <div><span>Net after waiver</span><b class="flowrecord__amt">{{ sc.currency }} {{ sc.charged|money }}</b></div>
+      </div>
+    </div>
+
+    {% if sc.differs %}
+      <p class="hint" style="margin:-4px 0 12px">
+        {% set missing %}{% if not sc.live_vat and not sc.live_waiver %}no VAT and no waiver
+          {% elif not sc.live_waiver %}no waiver{% else %}no VAT{% endif %}{% endset %}
+        {% if sc.basis == "product" %}
+          The <b>{{ sc.product }}</b> product carries {{ missing }},
+        {% else %}
+          Your saved <a href="/config.html">Configuration</a> has {{ missing }},
+        {% endif %}
+        so the engine would take <b>{{ sc.currency }} {{ sc.engine_amount|money }}</b> from this
+        record today. The figures above apply VAT and the waiver schedule, so every
+        step has something to show.</p>
+    {% endif %}
+  {% else %}
+    <p class="page-sub" style="margin:14px 0 10px">
+      Nothing is due on this date, so there is no live record to show. The chain below still
+      explains each step &mdash; press play, or click any step.</p>
+  {% endif %}
+
+  <div class="flowbar">
+    <button class="btn btn--primary" type="button" id="flowPlay">Play</button>
+    <button class="btn" type="button" id="flowReset">Reset</button>
+    <span class="flowbar__state" id="flowState"></span>
+    <span class="flowbar__spacer"></span>
+    <span class="flowbar__hint">Click any step to read about it</span>
+  </div>
+
+  <div class="flowwrap">
+    <svg class="flowsvg" viewBox="0 0 1280 420" role="img"
+         aria-label="The recurring fee engine as a chain of seven steps. Filtering the schedule reads CMS and the aging system. Inside the RFC system boundary: calculate the fee from the fee and product configuration, apply the VAT treatment, apply the waiver, request the deduction from TMS, and on success record the collection and update the schedule. Underneath, the same record priced under VAT exclusive and VAT inclusive side by side.">
+      <defs>
+        <marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+                orient="auto-start-reverse">
+          <path class="flowarrow__head" d="M0,0 L10,5 L0,10 Z"/>
+        </marker>
+        <marker id="fas" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
+                orient="auto-start-reverse">
+          <path class="flowarrow__head--soft" d="M0,0 L10,5 L0,10 Z"/>
+        </marker>
+      </defs>
+
+      {% set steps = [
+        ("Filter",    "next due &#8804; today", ["CMS", "Aging System"]),
+        ("Calculate", "the configured fee",     ["Fee / Charge config", "Product config"]),
+        ("VAT",       "exclusive / inclusive",  []),
+        ("Waiver",    "yes / no, this year",    ["Product config"]),
+        ("Deduct",    "request the amount",     ["TMS"]),
+        ("Record",    "collection history",     []),
+        ("Update",    "dates, next record",     ["CMS"])
+      ] %}
+      {% set taglabels = {4: "success"} %}
+
+      <!-- what the RFC system itself owns; everything above it is read or called -->
+      <rect class="flowrfc" x="190" y="84" width="1064" height="126" rx="14"/>
+      <text class="flowrfc__t" x="198" y="78">RFC SYSTEM</text>
+
+      {% for title, sub, sources in steps %}
+        {% set x = 26 + loop.index0 * 178 %}
+        {% if sources %}
+          <g class="flowreads" id="fb{{ loop.index0 }}">
+            {% for src in sources %}
+              <rect class="flowbox" x="{{ x }}" y="{{ 6 + loop.index0 * 34 }}"
+                    width="146" height="28" rx="8"/>
+              <text class="flowbox__t" x="{{ x + 73 }}" y="{{ 25 + loop.index0 * 34 }}"
+                    text-anchor="middle">{{ src|safe }}</text>
+            {% endfor %}
+            <path class="flowlink flowlink--soft"
+                  d="M{{ x + 73 }},{{ sources|length * 34 }} L{{ x + 73 }},96"
+                  marker-end="url(#fas)"/>
+          </g>
+        {% endif %}
+
+        <g class="flownode" id="fn{{ loop.index0 }}" data-step="{{ loop.index0 }}"
+           tabindex="0" role="button" aria-label="Step {{ loop.index }}: {{ title }}">
+          <rect class="flownode__box" x="{{ x }}" y="98" width="146" height="92" rx="12"/>
+          <circle class="flownode__ring" cx="{{ x + 22 }}" cy="98" r="15"/>
+          <text class="flownode__n" x="{{ x + 22 }}" y="103" text-anchor="middle">{{ loop.index }}</text>
+          <text class="flownode__t" x="{{ x + 73 }}" y="144" text-anchor="middle">{{ title }}</text>
+          <text class="flownode__p" x="{{ x + 73 }}" y="166" text-anchor="middle">{{ sub|safe }}</text>
+        </g>
+
+        {% if not loop.last %}
+          <path class="flowlink" id="fl{{ loop.index0 }}"
+                d="M{{ x + 146 }},144 L{{ x + 172 }},144" marker-end="url(#fa)"/>
+          {% if taglabels.get(loop.index0) %}
+            <text class="flowlink__tag" id="ft{{ loop.index0 }}" x="{{ x + 159 }}" y="134"
+                  text-anchor="middle">{{ taglabels.get(loop.index0) }}</text>
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+
+      <g class="flowpacket" id="flowPacket">
+        <circle class="flowpacket__trail" cx="-10" cy="144" r="11"/>
+        <circle class="flowpacket__dot" cx="0" cy="144" r="6"/>
+      </g>
+
+      <!-- both VAT treatments, side by side, with the waiver between them -->
+      {% set cols = ["Gross charge", "Waiver taken off", "Net charged", "Fee part", "VAT part"] %}
+      {% for head in cols %}
+        {% set cx = 150 + loop.index0 * 224 %}
+        <text class="flowchip__k" x="{{ cx + 12 }}" y="244">{{ head|upper }}</text>
+      {% endfor %}
+
+      {% set rowsdata = [("exclusive", "VAT EXCLUSIVE", 254), ("inclusive", "VAT INCLUSIVE", 314)] %}
+      {% for mode, label, y in rowsdata %}
+        {% set b = sc[mode] if sc else worked.rows[2][mode] %}
+        <text class="flowchip__r" x="26" y="{{ y + 28 }}">{{ label }}</text>
+        {% set vals = [
+          b.gross_charge|money,
+          "&minus; " ~ b.waived|money,
+          b.amount|money,
+          b.fee_component|money,
+          b.vat_component|money
+        ] %}
+        {% for v in vals %}
+          {% set cx = 150 + loop.index0 * 224 %}
+          <g class="flowchip" id="fc{{ 0 if mode == 'exclusive' else 1 }}{{ loop.index0 }}">
+            <rect class="flowchip__box" x="{{ cx }}" y="{{ y }}" width="208" height="44" rx="10"/>
+            <text class="flowchip__t" x="{{ cx + 104 }}" y="{{ y + 28 }}"
+                  text-anchor="middle">{{ v|safe }}</text>
+          </g>
+        {% endfor %}
+      {% endfor %}
+
+      <text class="flowchip__k" x="26" y="398">
+        {% if sc %}{{ sc.holder }} &middot; {{ sc.product }} &middot; year {{ sc.year }},
+          paying {{ sc.pct }}% &middot; both treatments at {{ sc.rate|pct }}% VAT
+        {% else %}Configured fee {{ worked.base|money }} &middot; year {{ worked.rows[2].year }},
+          paying {{ worked.rows[2].pct }}% &middot; both treatments at {{ worked.rate|pct }}% VAT
+        {% endif %}
+      </text>
+    </svg>
+  </div>
+
+  <div class="flowlegend">
+    <span class="flowlegend__i"><span class="flowlegend__sw flowlegend__sw--now"></span>
+      Running now</span>
+    <span class="flowlegend__i"><span class="flowlegend__sw flowlegend__sw--done"></span>
+      Done</span>
+    <span class="flowlegend__i"><span class="flowlegend__sw"></span>Waiting</span>
+    <span class="flowlegend__i"><span class="flowlegend__sw flowlegend__sw--reads"></span>
+      What the step reads or calls</span>
+  </div>
+
+  <div class="flowdetail" id="flowDetail"></div>
+</details>
+
+<script>
+(function () {
+  var svg = document.querySelector(".flowsvg");
+  if (!svg) return;
+
+  var STEPS = [
+    {n: "Step 1", h: "Filter the schedule",
+     what: "Which records owe anything tonight.",
+     body: "The scheduler runs every night and reads the Card Holders Fee Schedule. A record is picked up when its <b>Next Due Date is on or before today</b>. A record with no next due date at all is a card awaiting its first fee, which the activation date triggers instead.",
+     grid: [["Reads", "Card Holders Fee Schedule (CMS)"], ["Decides", "Due / First activation / Not due / Halted"]]},
+    {n: "Step 2", h: "Calculate the fee",
+     what: "What this product charges.",
+     body: "The configured amount comes from <b>Fee/Charge Configuration</b>, or from the card's own <b>product profile</b> when per-product pricing is on. Nothing is prorated: a cycle is a whole year. The one place months are counted is a <b>product upgrade or downgrade</b> &mdash; the card holder moved product part of the way through a paid year, so the unused months of the old product's fee are worked out here to be paid back.",
+     grid: [["Reads", "Fee/Charge Configuration, Product Configuration"], ["Produces", "The configured fee F"]]},
+    {n: "Step 3", h: "Apply the VAT treatment",
+     what: "Turning the fee into the full customer charge.",
+     body: "<b>Exclusive</b> adds VAT on top, so the customer charge is <code>F &times; (1 + rate)</code>. <b>Inclusive</b> means the configured amount already contains VAT, so the charge stays <code>F</code>. Watch the two <b>Gross charge</b> figures below: that single difference is what makes every later figure differ.",
+     grid: [["Exclusive", "gross = F &times; (1 + rate)"], ["Inclusive", "gross = F"]]},
+    {n: "Step 4", h: "Apply the waiver",
+     what: "The share this card year actually pays.",
+     body: "Product Configuration holds a percentage per year of the card's life. The card year comes from the card's own <b>anniversary date</b>. The waiver is taken off the <b>gross</b>, not the bare fee &mdash; which is why the exclusive row gives up more than the inclusive one for the same percentage.",
+     grid: [["Formula", "net = gross &times; payable%"], ["Year comes from", "The card's anniversary date"]]},
+    {n: "Step 5", h: "Request the deduction",
+     what: "Asking TMS for the net amount.",
+     body: "TMS is asked to take the <b>net</b> charge from the cardholder's account. Nothing downstream happens unless it succeeds: on a decline the schedule is left exactly as it was, so the next run tries again. On a <b>product upgrade or downgrade</b> two things move at this same end of day, in order: the unused months of the old product's year go back to the account <b>first</b>, and only then is the new product's annual fee taken. The direction makes no difference to the order, only to the two amounts.",
+     grid: [["Sends", "The net charge"], ["On failure", "Nothing is recorded or advanced"]]},
+    {n: "Step 6", h: "Record the collection",
+     what: "Writing the history row.",
+     body: "A row is written to the <b>Card Holder Fee Deduction</b> table carrying the amount, the status, the period it bought, and the record as it stood when the charge was made. That is why the row shows the <i>pre-charge</i> dates: it is a snapshot of the moment, matching the workbook.",
+     grid: [["Writes", "Card Holder Fee Deduction"], ["Carries", "Amount, status, cover, remarks"]]},
+    {n: "Step 7", h: "Update and move on",
+     what: "Advancing the schedule a year.",
+     body: "Back in CMS: <b>Last due date</b> takes the due date just charged, <b>Last fee charged date</b> takes the charge date, and <b>Next due date</b> moves to the billing-cycle day in the anniversary month next year. A refund never moves a date by itself &mdash; it is the annual fee deducted beside it that does &mdash; and a settled <b>product upgrade or downgrade</b> is cleared off the row here. Then the engine goes to the next record.",
+     grid: [["Writes", "Next due, last due, last charged"], ["Next due is", "Billing day in the anniversary month, next year"]]}
+  ];
+
+  var nodes = STEPS.map(function (_, i) { return document.getElementById("fn" + i); });
+  var links = STEPS.map(function (_, i) { return document.getElementById("fl" + i); });
+  var reads = STEPS.map(function (_, i) { return document.getElementById("fb" + i); });
+
+  // chips are addressed [row][column]: row 0 exclusive, row 1 inclusive
+  function chip(r, c) { return document.getElementById("fc" + r + c); }
+  function column(c) { return [chip(0, c), chip(1, c)].filter(Boolean); }
+
+  var packet = document.getElementById("flowPacket");
+  var detail = document.getElementById("flowDetail");
+  var state = document.getElementById("flowState");
+  var play = document.getElementById("flowPlay");
+  var reset = document.getElementById("flowReset");
+
+  // which column of figures lands as each step completes
+  var COLS_AT = {2: [0], 3: [1, 2], 5: [3, 4]};
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var timer = null, running = false;
+
+  function show(i) {
+    var s = STEPS[i];
+    var grid = s.grid.map(function (g) {
+      return "<div><span>" + g[0] + "</span><b>" + g[1] + "</b></div>";
+    }).join("");
+    detail.innerHTML =
+      '<div class="flowdetail__n">' + s.n + '</div>' +
+      '<p class="flowdetail__h">' + s.h + '</p>' +
+      '<p class="flowdetail__what">' + s.what + '</p>' +
+      '<p class="flowdetail__body">' + s.body + '</p>' +
+      '<div class="flowdetail__grid">' + grid + '</div>';
+  }
+
+  function clear() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    [play, reset].forEach(function (el) {
+      if (el) el.classList.remove("is-pressed");
+    });
+    running = false;
+    nodes.forEach(function (n) { n.classList.remove("is-active", "is-done"); });
+    reads.forEach(function (r) { if (r) r.classList.remove("is-live"); });
+    for (var c = 0; c < 5; c++) {
+      column(c).forEach(function (el) { el.classList.remove("is-on"); });
+    }
+    packet.classList.remove("is-flying");
+    state.textContent = "";
+    play.textContent = "Play";
+  }
+
+  function fly(i) {
+    if (reduced || !links[i]) return;
+    packet.style.setProperty("--from", (26 + i * 178 + 146) + "px");
+    packet.style.setProperty("--to", (26 + (i + 1) * 178) + "px");
+    packet.classList.remove("is-flying");
+    void packet.getBoundingClientRect();
+    packet.classList.add("is-flying");
+  }
+
+  function step(i) {
+    if (i >= STEPS.length) {
+      running = false;
+      state.textContent = "Done - the record is collected and the schedule advanced.";
+      play.textContent = "Play again";
+      return;
+    }
+    nodes.forEach(function (n, j) {
+      n.classList.toggle("is-active", j === i);
+      n.classList.toggle("is-done", j < i);
+    });
+    reads.forEach(function (r, j) { if (r) r.classList.toggle("is-live", j === i); });
+    (COLS_AT[i] || []).forEach(function (c) {
+      column(c).forEach(function (el) { el.classList.add("is-on"); });
+    });
+    state.textContent = STEPS[i].n + " - " + STEPS[i].h;
+    show(i);
+
+    timer = setTimeout(function () {
+      fly(i);
+      timer = setTimeout(function () {
+        nodes[i].classList.remove("is-active");
+        nodes[i].classList.add("is-done");
+        if (reads[i]) reads[i].classList.remove("is-live");
+        step(i + 1);
+      }, reduced ? 120 : 760);
+    }, reduced ? 200 : 900);
+  }
+
+  play.addEventListener("click", function () {
+    if (running) { clear(); return; }
+    clear();
+    running = true;
+    play.textContent = "Stop";
+    step(0);
+  });
+  reset.addEventListener("click", clear);
+
+  nodes.forEach(function (node, i) {
+    node.addEventListener("click", function () {
+      clear();
+      nodes.forEach(function (n, j) { n.classList.toggle("is-active", j === i); });
+      if (reads[i]) reads[i].classList.add("is-live");
+      show(i);
+    });
+    node.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); node.click(); }
+    });
+  });
+
+  show(0);
+})();
+</script>

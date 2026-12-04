@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}My Account &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}MY ACCOUNT{% endblock %}
+{% block crumb %}Sign-in details for this installation{% endblock %}
+{% block content %}
+  <p class="page-sub">Your sign-in details for this installation.</p>
+
+  <div class="metrics">
+    <div class="metric"><div class="label">User name</div>
+      <div class="value" style="font-size:19px">{{ current_user }}</div></div>
+    <div class="metric"><div class="label">Registered accounts</div>
+      <div class="value">{{ account_count }}</div></div>
+  </div>
+
+  <h3>Change password</h3>
+  <div class="panel" style="max-width:560px">
+    <form method="post">
+      <div class="field"><label for="current">Current password</label>
+        <input type="password" id="current" name="current" required></div>
+      <div class="row">
+        <div class="field"><label for="new">New password</label>
+          <input type="password" id="new" name="new" minlength="{{ min_password }}" required></div>
+        <div class="field"><label for="confirm">Confirm new password</label>
+          <input type="password" id="confirm" name="confirm" required></div>
+      </div>
+      <button class="btn primary" type="submit">Update password</button>
+    </form>
+  </div>
+
+  <div class="note">Accounts are stored in <code>data/users.json</code> as PBKDF2-SHA256 hashes
+    with a per-account salt. That is fine for an internal tool, but a bank deployment should
+    authenticate against the corporate directory instead of this file.</div>
+{% endblock %}

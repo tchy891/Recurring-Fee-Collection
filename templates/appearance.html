@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Appearance &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}APPEARANCE{% endblock %}
+{% block crumb %}Colour &rarr; Font &rarr; Buttons{% endblock %}
+{% block content %}
+  <p class="page-sub">Theme colour, font and button style. Saved against your account, so it
+     follows you on every screen. Light and dark are switched separately with the button at
+     the top right.</p>
+
+  <form method="post">
+    <div class="panel">
+      <h4 style="margin-top:0">Theme colour</h4>
+      <p class="page-sub" style="margin:0 0 12px">Drives links, highlights, the active menu
+         item and &mdash; unless you set one below &mdash; the buttons.</p>
+      <div class="swatches">
+        {% for value, name, blurb in presets %}
+          <label class="swatch" style="--sw: {{ value }}">
+            <input type="radio" name="accent" value="{{ value }}"
+                   {% if prefs.accent == value %}checked{% endif %}>
+            <span>{{ name }}<small>{{ blurb }}</small></span>
+          </label>
+        {% endfor %}
+      </div>
+      <div class="row" style="margin-top:14px;max-width:420px">
+        <div class="field">
+          <label for="accent_custom">Or pick any colour</label>
+          <div class="btn-row">
+            <input type="color" id="accent_custom" value="{{ prefs.accent }}"
+                   oninput="document.getElementById('accent_other').value = this.value.toUpperCase();
+                            document.getElementById('accent_other').checked = true;">
+            <label class="swatch" style="--sw: {{ prefs.accent }};margin:0">
+              <input type="radio" name="accent" id="accent_other" value="{{ prefs.accent }}"
+                     {% if prefs.accent not in presets|map(attribute=0)|list %}checked{% endif %}>
+              <span>Custom</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h4 style="margin-top:0">Font</h4>
+      <div class="row" style="max-width:420px">
+        <div class="field">
+          <label for="font">Typeface for the whole application</label>
+          <select id="font" name="font">
+            {% for key, (label, stack) in fonts.items() %}
+              <option value="{{ key }}" {% if prefs.font == key %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h4 style="margin-top:0">Button shape</h4>
+      <div class="shapes">
+        {% for key, (label, radius) in shapes.items() %}
+          <label class="swatch">
+            <input type="radio" name="shape" value="{{ key }}"
+                   {% if prefs.shape == key %}checked{% endif %}>
+            <span style="border-radius: {{ radius }}">{{ label }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <h4 style="margin-top:0">Background colour</h4>
+      <p class="page-sub" style="margin:0 0 12px">The page ground. Panels, rules and table
+         stripes are derived from it, so everything stays separated. Dark mode keeps the same
+         hue but takes it down to a readable near-black.</p>
+      <div class="check">
+        <input type="checkbox" id="background_default" name="background_default"
+               {% if summary.background_follows_theme %}checked{% endif %}
+               onchange="document.getElementById('background').disabled = this.checked;">
+        <label for="background_default">Use the theme&rsquo;s own background</label>
+      </div>
+      <div class="swatches">
+        {% for value, name, blurb in backgrounds %}
+          {% if value %}
+            <label class="swatch" style="--sw: {{ value }}">
+              <input type="radio" name="background" value="{{ value }}"
+                     {% if prefs.background == value %}checked{% endif %}
+                     onclick="document.getElementById('background_default').checked = false;
+                              document.getElementById('background').disabled = false;
+                              document.getElementById('background').value = this.value;">
+              <span>{{ name }}<small>{{ blurb }}</small></span>
+            </label>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="row" style="margin-top:14px;max-width:420px">
+        <div class="field">
+          <label for="background">Or pick any colour</label>
+          <input type="color" id="background" name="background"
+                 value="{{ summary.background or '#FAF9FD' }}"
+                 {% if summary.background_follows_theme %}disabled{% endif %}>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h4 style="margin-top:0">Button colour</h4>
+      <div class="check">
+        <input type="checkbox" id="button_follows" name="button_follows"
+               {% if summary.button_follows_accent %}checked{% endif %}
+               onchange="document.getElementById('button_color').disabled = this.checked;">
+        <label for="button_follows">Use the theme colour for buttons</label>
+      </div>
+      <div class="row" style="max-width:420px">
+        <div class="field">
+          <label for="button_color">Button colour</label>
+          <input type="color" id="button_color" name="button_color"
+                 value="{{ summary.button_color }}"
+                 {% if summary.button_follows_accent %}disabled{% endif %}>
+        </div>
+      </div>
+      <p class="page-sub" style="margin:0">The label on a filled button switches between white
+         and near-black automatically, whichever reads better on the colour you choose.</p>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn--primary" type="submit">Save appearance</button>
+      <button class="btn" type="submit" name="action" value="reset">Reset to defaults</button>
+    </div>
+  </form>
+
+  <h3>In use now</h3>
+  <div class="preview">
+    <p style="margin:0 0 4px"><b>Theme colour</b> {{ summary.accent }} &middot;
+       <b>Buttons</b> {{ summary.button_color }}{% if summary.button_follows_accent %}
+       (following the theme){% endif %} &middot;
+       <b>Background</b> {% if summary.background_follows_theme %}theme default{% else %}{{ summary.background }}{% endif %} &middot;
+       <b>Font</b> {{ summary.font_label }} &middot;
+       <b>Shape</b> {{ summary.shape_label }} ({{ summary.radius }})</p>
+    <p class="page-sub" style="margin:6px 0 0">A link looks
+       <a href="/appearance.html">like this</a>, and the buttons look like this:</p>
+    <div class="bar">
+      <button class="btn btn--primary" type="button">Run engine</button>
+      <button class="btn" type="button">Download CSV</button>
+      <span class="pill ok">Success</span>
+      <span class="pill skip">Not due yet</span>
+    </div>
+  </div>
+{% endblock %}
