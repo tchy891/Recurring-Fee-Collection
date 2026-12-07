@@ -136,7 +136,29 @@ else is assumed.
    product's first year is charged in full. The move is also not held back by
    the activation date - the card is already in force. The refund alone never
    moves the next due date; the annual fee deducted alongside it does.
-8. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
+8. **A temporary block stops the card, not the card holder relationship.** Three
+   cases put a card on one: the card holder asks for a temporary block, the
+   activity on the card is suspected to be suspicious or fraudulent, or the PIN
+   is entered wrongly more times than the configured limit (Configuration ->
+   Temporary block). In each case the card status goes to **Suspended** and the
+   card cannot transact, but no new plastic is owed and the card holder is still
+   a customer - so the annual fee is still collected on its due date, and the
+   record says the card was blocked and why.
+   *(C001 asks for a block on 2 Jan 2027; the fee due 5 Mar 2027 still goes out,
+   and the next due date still moves to 5 Mar 2028.)*
+   This is how the workbook records it: a row whose status reads Suspended, or
+   Terminated, still carries its charge and a Success. Where the bank's rule is
+   the other one, switch **a temporary block stops the annual fee too** on:
+   nothing is then collected while the block lasts, the next due date stands
+   still, and every year that fell due meanwhile is collected together on the
+   first run after the block is lifted. The aging system does the same for any
+   status listed in it.
+   A card that is **out of force** is a different state and is halted either
+   way: reported lost or stolen, terminated, closed, or a plastic that has never
+   been activated. Those are waiting on a new card; a block is not. The engine
+   never lifts a block by itself - only CMS does, and lifting it clears the
+   reason off the row.
+9. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
    Defaults: Platinum annual fee BDT 5,000.00, VAT off, and the waiver schedule
    on - year 1 free, year 2 pays 20%, year 3 50%, year 4 the full amount.
 
@@ -161,12 +183,13 @@ Card Status, Expiry date and Activation Date differ on later rows because those
 change through CMS events (damage replacement, renewal), not through the fee
 engine. The Validation screen reports them separately for that reason.
 
-The schedule is 17 columns and the deduction table 22. A sheet that carries extra
+The schedule is 18 columns and the deduction table 23. A sheet that carries extra
 columns loads fine; anything outside those sets is ignored. The last two schedule
 columns - **Upgraded from Product** and **Product Upgrade date** - are blank on an
 ordinary row and carry a product move - upgrade or downgrade - until the night it
 settles; the deduction table adds **Refund/Reversal** for the money that goes back
-on it.
+on it. **Block/Suspension Reason** is blank on an ordinary row too, and names the
+case that put a card on a temporary block until it is lifted.
 
 ## Known gaps, needing a rule before they are built
 

@@ -215,6 +215,26 @@ def _pending_upgrades(store, cfg=None) -> list:
     return out
 
 
+def _blocked_cards(store, cfg=None) -> list:
+    """Every card off on a temporary block, with the case that put it there."""
+    out = []
+    for row in store.schedule:
+        if not engine_mod.is_temporarily_blocked(row):
+            continue
+        due = parse_date(row.get(S.NEXT_DUE))
+        out.append({
+            "holder": str(row.get(S.CARD_HOLDER, "")),
+            "product": str(row.get(S.PRODUCT, "")).strip(),
+            "status": str(row.get(S.CARD_STATUS, "")).strip(),
+            "reason": engine_mod.block_reason(row),
+            "due": format_date(due) if due else "",
+            "due_iso": due.isoformat() if due else "",
+            # whether the bank's rule lets the fee through while it lasts
+            "halts": bool(cfg is not None and cfg.aging.block_stops_fee),
+        })
+    return out
+
+
 def _total_refunded(store) -> float:
     """Money paid back: the unused months reversed on a product move."""
     total = 0.0
@@ -228,8 +248,8 @@ def _total_refunded(store) -> float:
 # The card states the CMS can put a card in. The sheet holds free text, so this
 # is the list the form offers, not a rule the engine enforces - a status that
 # arrives in a file and is not listed here is still shown and still honoured.
-CARD_STATUSES = ("Active", "Inactive", "Suspended / Lost marked", "Terminated",
-                 "Blocked", "Closed")
+CARD_STATUSES = ("Active", "Inactive", "Suspended", "Suspended / Lost marked",
+                 "Terminated", "Blocked", "Closed")
 
 
 def _validity_for(cfg, product) -> int:
@@ -596,6 +616,7 @@ def dashboard_page():
                            collected=_total_collected(store),
                            refunded=_total_refunded(store),
                            upgrades=_pending_upgrades(store, data["config"]),
+                           blocked=_blocked_cards(store, data["config"]),
                            currency=data["config"].fee.currency,
                            next_action=format_date(_earliest_actionable(store)))
 
@@ -722,6 +743,21 @@ def schedule_page():
                 was = str(target.get(S.CARD_STATUS, "")).strip()
                 changes = {S.CARD_STATUS: now}
                 note = ""
+                # Why the card is going off, where the bank can name it: the
+                # card holder asked, the activity looked fraudulent, or the PIN
+                # was entered wrongly past the configured limit. The reason
+                # travels on the row and is cleared the moment it comes back.
+                was_blocked = engine_mod.block_reason(target)
+                reason = (request.form.get("block_reason") or "").strip()
+                if reason == "pin":
+                    reason = engine_mod.pin_block_reason(cfg.aging.pin_retry_limit)
+                elif reason == "other":
+                    reason = (request.form.get("block_other") or "").strip()
+                goes_off = now.lower() in engine_mod.BLOCK_STATUSES
+                if goes_off and reason:
+                    changes[S.BLOCK_REASON] = reason
+                elif not goes_off:
+                    changes[S.BLOCK_REASON] = ""
                 # Reinstating a card is the moment the holder activated it, so
                 # an activation date given with it is part of the same event.
                 if (now.lower() == engine_mod.ACTIVE_STATUS.lower() and activated
@@ -739,10 +775,25 @@ def schedule_page():
                         data["focus_date"] = activated
                     tail = ""
                     if now.lower() == engine_mod.ACTIVE_STATUS.lower():
-                        tail = (" Collection resumes on the next run: any plastic card fee "
-                                "owed is taken at end of day on its own date, and every "
-                                "annual year that fell due while the card was off is "
+                        lifted = (" The temporary block is lifted (" + was_blocked
+                                  + "), so the reason is cleared off the row."
+                                  if was_blocked else "")
+                        tail = (lifted + " Collection resumes on the next run: any plastic "
+                                "card fee owed is taken at end of day on its own date, and "
+                                "every annual year that fell due while the card was off is "
                                 "collected together.")
+                    elif goes_off and reason:
+                        tail = (" Temporary block: " + reason + ". The card cannot "
+                                "transact, but no new plastic is owed and the card holder "
+                                "relationship stands, so the annual fee is still collected "
+                                "on its due date" +
+                                (" - except that this bank's rule halts it while a card is "
+                                 "blocked, so the next due date stays where it is and the "
+                                 "years that fall due meanwhile are collected together "
+                                 "when the block is lifted."
+                                 if cfg.aging.block_stops_fee else
+                                 ". Switch “a temporary block stops the annual fee "
+                                 "too” on in Configuration to halt it instead."))
                     else:
                         tail = (" The annual fee is not deducted while a card is " + now +
                                 ", and the next due date stays where it is. A plastic card "
@@ -902,6 +953,11 @@ def schedule_page():
                            cards=cards,
                            products=products,
                            upgrades=_pending_upgrades(store, cfg),
+                           blocked=_blocked_cards(store, cfg),
+                           block_reasons=[engine_mod.BLOCK_HOLDER_REQUEST,
+                                          engine_mod.BLOCK_SUSPECTED_FRAUD],
+                           pin_reason=engine_mod.pin_block_reason(cfg.aging.pin_retry_limit),
+                           block_statuses=list(engine_mod.BLOCK_STATUSES),
                            upgrade_from_col=S.UPGRADE_FROM,
                            upgrade_date_col=S.UPGRADE_DATE,
                            holder_col=S.CARD_HOLDER,
@@ -1182,6 +1238,9 @@ def config_page():
             cfg.product.waiver_schedule[year] = int(number(f"waiver_{year}",
                                                            cfg.product.waiver_schedule[year]))
         cfg.aging.stop_on_status_enabled = form.get("aging_enabled") == "on"
+        cfg.aging.block_stops_fee = form.get("block_stops_fee") == "on"
+        cfg.aging.pin_retry_limit = max(1, int(number("pin_retry_limit",
+                                                      cfg.aging.pin_retry_limit)))
         cfg.use_catalogue = form.get("use_catalogue") == "on"
 
         # Each product's own fee, plastic fee, VAT treatment and waiver rule.

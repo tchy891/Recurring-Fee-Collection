@@ -183,7 +183,7 @@
      grid: [["Reads", "Card Holders Fee Schedule (CMS)"], ["Decides", "Due / First activation / Not due / Halted"]]},
     {n: "Step 2", h: "Calculate the fee",
      what: "What this product charges.",
-     body: "The configured amount comes from <b>Fee/Charge Configuration</b>, or from the card's own <b>product profile</b> when per-product pricing is on. Nothing is prorated: a cycle is a whole year. The one place months are counted is a <b>product upgrade or downgrade</b> &mdash; the card holder moved product part of the way through a paid year, so the unused months of the old product's fee are worked out here to be paid back.",
+     body: "The configured amount comes from <b>Fee/Charge Configuration</b>, or from the card's own <b>product profile</b> when per-product pricing is on. Nothing is prorated: a cycle is a whole year. A card on a <b>temporary block</b> is still counted in: the card cannot transact, but the card holder relationship stands, so its annual fee is calculated and taken as usual unless Configuration says a block stops it too. The one place months are counted is a <b>product upgrade or downgrade</b> &mdash; the card holder moved product part of the way through a paid year, so the unused months of the old product's fee are worked out here to be paid back.",
      grid: [["Reads", "Fee/Charge Configuration, Product Configuration"], ["Produces", "The configured fee F"]]},
     {n: "Step 3", h: "Apply the VAT treatment",
      what: "Turning the fee into the full customer charge.",

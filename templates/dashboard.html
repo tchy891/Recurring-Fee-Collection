@@ -34,6 +34,23 @@
     </div>
   {% endif %}
 
+  {% if blocked %}
+    <div class="note">
+      {% for b in blocked %}
+        <div><b>{{ b.holder }}</b> is on a temporary block &mdash; {{ b.status }}.
+          Reason for action: {{ b.reason }}.
+          {% if b.halts %}
+            Nothing is collected while it lasts; the next due date holds at {{ b.due }}.
+          {% else %}
+            The annual fee is still collected on
+            <a href="/engine.html?proc_date={{ b.due_iso }}"><b>{{ b.due }}</b></a> &mdash;
+            a block stops the card, not the card holder relationship.
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
   <div class="cards">
     <div class="card">
       <h4><a href="/schedule.html">Card Holders Fee Schedule</a></h4>

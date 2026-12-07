@@ -46,6 +46,19 @@ class AgingConfig:
     stop_statuses: tuple = ("Terminated", "Blocked", "Closed",
                             "Suspended / Lost marked")
 
+    # A temporary block is not the end of the card holder relationship: the
+    # card cannot transact, but the card holder is still a customer and the
+    # annual fee is still collected on its due date. The workbook records it
+    # that way - a row whose status reads Suspended still carries its charge
+    # and a Success - so this stays off. Switch it on where the bank's rule is
+    # that nothing is collected while a card is blocked; the years that fall
+    # due meanwhile are then collected together when the block is lifted.
+    block_stops_fee: bool = False
+
+    # Case 3 of a temporary block: the PIN entered wrongly more times than the
+    # limit configured here. The number is what the block reason records.
+    pin_retry_limit: int = 3
+
 
 @dataclass
 class ProductProfile:

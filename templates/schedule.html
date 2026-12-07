@@ -59,6 +59,26 @@
     </div>
   {% endif %}
 
+  {% if blocked %}
+    <div class="note">
+      {% for b in blocked %}
+        <div><b>{{ b.holder }}</b> &middot; {{ b.product }} is on a temporary block &mdash;
+          <b>{{ b.status }}</b>. Reason for action: {{ b.reason }}.
+          {% if b.halts %}
+            The bank&rsquo;s rule halts the annual fee while a block lasts, so the next due
+            date stays at {{ b.due }} and the years that fall due meanwhile are collected
+            together when it is lifted.
+          {% else %}
+            The card cannot transact, but the card holder relationship stands, so the
+            annual fee is still collected on
+            <a href="/engine.html?proc_date={{ b.due_iso }}"><b>{{ b.due }}</b></a>.
+          {% endif %}
+          Lift it with <b>Update card status only</b> &rarr; Active, which clears the
+          reason.</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
   <div class="table-wrap">
     <table>
       <thead><tr>
@@ -122,6 +142,23 @@
         </div>
       </div>
       <div class="row">
+        <div class="field">
+          <label for="block_reason" data-tip="Why the card is going off, where the bank can name it. Three cases put a card on a temporary block: the card holder asks for one, the activity on the card looks suspicious or fraudulent, or the PIN is entered wrongly more times than the limit set in Configuration.&#10;The reason is written onto the row, travels onto the deduction record, and is cleared the moment the card goes back to Active. It is only read when the new status is one the block uses - Suspended, Blocked or Temporarily Blocked.&#10;A card reported lost is not this: that card is waiting on a new plastic, so use Suspended / Lost marked and Record replacement.">Reason for action
+            <span class="hint" style="font-weight:400">(temporary block)</span></label>
+          <select id="block_reason" name="block_reason">
+            <option value="">&mdash; none, this is not a temporary block</option>
+            {% for reason in block_reasons %}
+              <option value="{{ reason }}">{{ reason }}</option>
+            {% endfor %}
+            <option value="pin">{{ pin_reason }}</option>
+            <option value="other">Other &mdash; type it below</option>
+          </select>
+          <input type="text" id="block_other" name="block_other" style="margin-top:6px"
+                 placeholder="Why the card was blocked">
+          <p class="hint" id="blockNote" style="margin:4px 0 0"></p>
+        </div>
+      </div>
+      <div class="row">
         <div class="field"><label for="created" data-tip="The day the new plastic is issued by the CMS. The replacement fee falls due at end of day on this date, whether or not the holder has activated the card yet.">Created / issued on</label>
           <input type="date" id="created" name="created">
           <p class="hint" id="createdNote" style="margin:4px 0 0"></p></div>
@@ -137,7 +174,7 @@
                 data-tip="The CMS issues a new plastic: writes the issue date, the new expiry and the status, keeps the anniversary, and puts the plastic card fee in the engine&rsquo;s path for end of day on the issue date. The next due date does not move - only a collected annual fee moves that.">
           Record replacement</button>
         <button class="btn" type="submit" name="action" value="status" formnovalidate
-                data-tip="Move the card between states without issuing a plastic - lost marked to Active, Active to Terminated, and so on. The schedule list, the engine and the deduction list all read the new state on the next run.">
+                data-tip="Move the card between states without issuing a plastic - lost marked to Active, Active to Terminated, Active to Suspended on a temporary block, and back again. Give a Reason for action with a blocking status and it is recorded against the card; moving back to Active clears it. The schedule list, the engine and the deduction list all read the new state on the next run.">
           Update card status only</button>
       </div>
     </form>
@@ -352,6 +389,10 @@
       var oldStatus = document.getElementById("old_status");
       var status = document.getElementById("status");
       var statusNote = document.getElementById("statusNote");
+      var blockReason = document.getElementById("block_reason");
+      var blockOther = document.getElementById("block_other");
+      var blockNote = document.getElementById("blockNote");
+      var blockStatuses = {{ block_statuses|tojson }};
 
       var expiryNote = document.getElementById("expiryNote");
 
@@ -379,6 +420,29 @@
         activatedNote.textContent = inactive
           ? "An inactive card has no activation date. Set it when you move the card to Active."
           : "Carried with either button: activating a card is what reinstates it.";
+
+        describeBlock();
+      }
+
+      /* The reason is only read when the card is going onto a block, and the
+         free-text box only matters when the reason is not one of the three. */
+      function describeBlock() {
+        if (!blockReason) return;
+        var goingOff = blockStatuses.indexOf(status.value.toLowerCase()) >= 0;
+        var other = blockReason.value === "other";
+        blockOther.style.display = other ? "" : "none";
+        blockReason.disabled = !goingOff;
+        if (!goingOff) {
+          blockNote.textContent = status.value === "Active"
+            ? "Moving back to Active lifts any temporary block and clears its reason."
+            : status.value + " is not a temporary block, so no reason is recorded.";
+          return;
+        }
+        blockNote.textContent = blockReason.value
+          ? ("Recorded against the card. The card cannot transact; the annual fee is "
+             + "still collected on its due date unless Configuration says a block stops "
+             + "it too.")
+          : "Name the case that put the card on the block, or leave it as none.";
       }
 
       function validity() {
@@ -424,6 +488,8 @@
 
       pick.addEventListener("change", fill);
       status.addEventListener("change", describeStatus);
+      blockReason.addEventListener("change", describeBlock);
+      describeBlock();
       created.addEventListener("change", deriveExpiry);
       fill();
     })();

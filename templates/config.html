@@ -76,6 +76,31 @@
             terminated, blocked or closed keeps its next due date until it is back in force.
             With this on, the engine reports the stop as an aging decision.</label>
         </div>
+
+        <h4>Temporary block</h4>
+        <p class="hint" style="margin-top:0">Three cases put a card on a temporary block:
+          the card holder asks for one, the activity on the card looks suspicious or
+          fraudulent, or the PIN is entered wrongly more times than the limit below. The
+          card cannot transact and its status goes to <b>Suspended</b>, but no new plastic
+          is owed and the card holder relationship stands &mdash; so by default the annual
+          fee is still collected on its due date, which is how the workbook records it.</p>
+        <div class="check">
+          <input type="checkbox" id="block_stops_fee" name="block_stops_fee"
+                 {% if cfg.aging.block_stops_fee %}checked{% endif %}>
+          <label for="block_stops_fee">A temporary block stops the annual fee too. With
+            this on, nothing is collected while a card is blocked and its next due date
+            stays where it is; every year that falls due meanwhile is collected together
+            on the first run after the block is lifted. A card reported lost, terminated,
+            closed or never activated is halted either way &mdash; that card is out of
+            force, which is a different state.</label>
+        </div>
+        <div class="field" style="max-width:260px">
+          <label for="pin_retry_limit">Incorrect PIN attempts allowed</label>
+          <input type="number" min="1" max="10" id="pin_retry_limit" name="pin_retry_limit"
+                 value="{{ cfg.aging.pin_retry_limit }}">
+          <p class="hint" style="margin:4px 0 0">Case 3 of a block. The number is written
+             into the reason recorded against the card.</p>
+        </div>
       </div>
     </div>
 

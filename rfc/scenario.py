@@ -46,6 +46,13 @@ SCENARIOS = {
                "The card holder moved to a different product of the same standing. The "
                "unused months of the old product's year are refunded first, and the new "
                "product's annual fee is deducted after it, at the same end of day."),
+    "blocked": ("Temporary block", "note",
+                "The card is blocked for a while - the card holder asked for it, the "
+                "activity looked fraudulent, or the PIN was entered wrongly more times "
+                "than the configured limit. The card cannot transact and its status goes "
+                "to Suspended, but no new plastic is owed and the card holder "
+                "relationship stands, so the annual fee is still collected on its due "
+                "date unless the bank's rule says a block stops that too."),
     "renewal": ("Renewal after expiry", "note",
                 "While a card is expired, a renewed card will be issued. Annual Fee "
                 "charging will be halted until the renewed card is activated."),
@@ -120,6 +127,10 @@ def _classify(text: str, has_fee: bool) -> str:
     low = (text or "").lower()
     if not low.strip():
         return "scheduled" if has_fee else "unknown"
+    # A temporary block is read first: the row says so in its own words, and a
+    # block is not a loss, a replacement or a renewal.
+    if "temporarily blocked" in low or "temporary block" in low:
+        return "blocked"
     # order matters: a lost or damaged card is a replacement even though the
     # renewal wording also mentions a replacement fee.
     # A product upgrade is read before a replacement: the plastic is re-issued
@@ -153,6 +164,7 @@ def from_row(row: dict, config=None) -> Scenario:
 
     upgraded_from = str(row.get(S.UPGRADE_FROM, "") or "").strip()
     refund = str(row.get(S.REFUND, "") or "").strip()
+    blocked = str(row.get(S.BLOCK_REASON, "") or "").strip()
 
     # A plastic card fee says what it is in the Fee Type column.
     if str(row.get(S.FEE_TYPE, "")).strip().lower() == "replacement fee":
@@ -161,6 +173,8 @@ def from_row(row: dict, config=None) -> Scenario:
     elif upgraded_from or refund:
         # The row says it itself: a product it came from, or money paid back.
         key = move_key(row, config, remarks)
+    elif blocked:
+        key = "blocked"
     else:
         key = _classify(remarks + " " + replacement, has_fee)
         if not has_fee and key in ("scheduled", "unknown"):
@@ -185,6 +199,12 @@ def from_row(row: dict, config=None) -> Scenario:
             line += (": BDT " + refund + " of the unused " + (upgraded_from or "old product")
                      + " year is refunded first, then the annual fee is deducted")
         sc.extras.append(line)
+    if blocked:
+        sc.extras.append(
+            "Temporary block: " + blocked + ". The card status is "
+            + (str(row.get(S.CARD_STATUS, "")).strip() or "off")
+            + "; the annual fee is still collected while the card holder relationship "
+              "stands.")
     if sc.plastic_fee:
         # The rule, not this one row's date: the fee falls due at end of day on
         # the day the new plastic is issued, whether replaced or renewed.
@@ -215,6 +235,19 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
             + ": the unused months of the old product's year are refunded at EOD on "
             + format_date(row.get(S.NEXT_DUE))
             + ", and the new product's annual fee is deducted after it.")
+        return sc
+
+    blocked = str(row.get(S.BLOCK_REASON, "") or "").strip()
+    if blocked:
+        label, kind, meaning = SCENARIOS["blocked"]
+        sc = Scenario(key="blocked", label=label, kind=kind, meaning=meaning)
+        sc.extras.append(
+            "Temporary block: " + blocked + ". The card status is "
+            + (str(row.get(S.CARD_STATUS, "")).strip() or "off")
+            + ("; the annual fee is still collected on its due date."
+               if "not" not in decision and "halted" not in decision
+               else "; the bank's rule halts the annual fee while it lasts, and the years "
+                    "that fall due meanwhile are collected together when it is lifted."))
         return sc
 
     if "halted" in decision:

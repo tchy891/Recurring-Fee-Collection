@@ -25,13 +25,21 @@ REPLACEMENT = "Card Replacement date"
 UPGRADE_FROM = "Upgraded from Product"
 UPGRADE_DATE = "Product Upgrade date"
 
+# Why a card is off, where it is off for a reason the bank can name: the card
+# holder asked for a temporary block, the activity on it looked fraudulent, or
+# the PIN was entered wrongly more times than the configured limit. It is blank
+# on an ordinary row, and cleared the moment the block is lifted. The status
+# column says the card is off; this says why, which is what decides whether the
+# annual fee still goes out.
+BLOCK_REASON = "Block/Suspension Reason"
+
 # REPLACEMENT carries the creation / personalisation date of a new plastic, so
 # the scheduler knows when a replacement fee falls due. The anniversary date
 # never moves when a card is replaced.
 SCHEDULE_COLUMNS = [
     CARD_HOLDER, PRODUCT, CARD_STATUS, FEE_TYPE, TRIGGER, ANNIVERSARY, EXPIRY,
     ACTIVATION, BILLING_DAY, NEXT_DUE, LAST_DUE, LAST_CHARGED, TODAY, COVER_1,
-    REPLACEMENT, UPGRADE_FROM, UPGRADE_DATE,
+    REPLACEMENT, UPGRADE_FROM, UPGRADE_DATE, BLOCK_REASON,
 ]
 
 # --- Card Holder Fee Deduction: the schedule columns plus the outcome --------
@@ -64,6 +72,7 @@ SHORT_LABELS = {
     REPLACEMENT: "Replacement Date",
     UPGRADE_FROM: "Upgraded from",
     UPGRADE_DATE: "Upgrade Date",
+    BLOCK_REASON: "Block Reason",
 }
 
 
@@ -135,6 +144,11 @@ _ALIASES = {
     "product change date": UPGRADE_DATE,
     "refund/reversal": REFUND,
     "refund": REFUND,
+    "block/suspension reason": BLOCK_REASON,
+    "block reason": BLOCK_REASON,
+    "suspension reason": BLOCK_REASON,
+    "reason for action": BLOCK_REASON,
+    "card block reason": BLOCK_REASON,
 }
 
 

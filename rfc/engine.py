@@ -26,8 +26,11 @@ DASH = "—"
 CALC_KEY = "_calc"
 
 # A card reported lost or stolen is suspended while the new plastic is made.
-# The status is free text in the sheet, so match on what it says.
-LOST_MARKS = ("lost", "stolen", "suspend")
+# The status is free text in the sheet, so match on what it says. "Suspended"
+# on its own is not one of these: a card can be suspended on a temporary block
+# with no loss and no new plastic, and calling that a loss would put the wrong
+# words on its record and charge a plastic fee nobody asked for.
+LOST_MARKS = ("lost", "stolen")
 ACTIVE_STATUS = "Active"
 # A plastic that has been issued but is not yet in use. It is the state a
 # replacement card is born in: the plastic fee is owed the day it is made, the
@@ -46,6 +49,58 @@ def is_inactive(status) -> bool:
     return str(status or "").strip().lower() == INACTIVE_STATUS.lower()
 
 
+# --- the temporary block ----------------------------------------------------
+# Three things put a card in this state, and the bank can name which:
+#   1. the card holder asked for the card to be blocked for a while;
+#   2. the activity on it looked suspicious or fraudulent;
+#   3. the PIN was entered wrongly more times than the configured limit.
+# None of them ends the card holder relationship and none of them issues a new
+# plastic. The card cannot transact, and the status goes to Suspended, but the
+# annual fee is a fee on the relationship: it is still collected on its due
+# date unless the bank's own rule says otherwise (AgingConfig.block_stops_fee,
+# or the aging system with that status in its stop list).
+BLOCK_HOLDER_REQUEST = "Card holder requested a temporary block"
+BLOCK_SUSPECTED_FRAUD = "Suspected suspicious or fraudulent activity"
+BLOCK_PIN_RETRIES = "Incorrect PIN entered more than {0} time(s), the configured limit"
+
+BLOCK_REASONS = (BLOCK_HOLDER_REQUEST, BLOCK_SUSPECTED_FRAUD, BLOCK_PIN_RETRIES)
+
+# The statuses a temporary block puts a card in. A card that is Terminated,
+# Closed or Inactive is not temporarily blocked whatever reason it carries:
+# those are the end of the card, or a plastic that was never switched on.
+BLOCK_STATUSES = ("suspended", "blocked", "temporarily blocked", "temporary block")
+
+
+def block_reason(row: dict) -> str:
+    """Why this card is off, where the bank named a reason."""
+    return str(row.get(S.BLOCK_REASON, "") or "").strip()
+
+
+def pin_block_reason(limit: int) -> str:
+    """Case 3, written with the limit that was actually configured."""
+    return BLOCK_PIN_RETRIES.format(int(limit))
+
+
+def is_temporarily_blocked(row: dict) -> bool:
+    """Is this card off on a temporary block rather than out of the bank's books?
+
+    It takes both a reason and one of the block statuses. A card reported lost
+    is excluded even when a reason was typed on it: that card is waiting on a
+    new plastic, which is a different state with a different rule.
+    """
+    status = str(row.get(S.CARD_STATUS, "")).strip().lower()
+    if not block_reason(row) or status not in BLOCK_STATUSES:
+        return False
+    return not is_lost_marked(row.get(S.CARD_STATUS))
+
+
+def block_halts_fee(row: dict, config: EngineConfig) -> bool:
+    """Does this card's block stop the annual fee as well as the card?"""
+    if not is_temporarily_blocked(row):
+        return True                 # not a temporary block: the old rule stands
+    return bool(config.aging.block_stops_fee)
+
+
 def reinstates_on_activation(row: dict, processing_date: date) -> bool:
     """Should this card's status go back to Active today?
 
@@ -60,6 +115,11 @@ def reinstates_on_activation(row: dict, processing_date: date) -> bool:
     # An inactive card is waiting on the holder, not on the engine. Only the
     # CMS moves it to Active, which is the event that resumes the annual fee.
     if is_inactive(status):
+        return False
+    # A temporary block is lifted by the bank or the card holder, never by the
+    # engine: the plastic in the holder's hand was activated long before the
+    # block, and that old date must not quietly put the card back in force.
+    if is_temporarily_blocked(row):
         return False
     activation = parse_date(row.get(S.ACTIVATION))
     if activation is None or activation > processing_date:
@@ -240,11 +300,25 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
     # cycle is lost; the years that fall due meanwhile are collected together
     # on the first run after the card is back in force.
     if status and status.lower() != ACTIVE_STATUS.lower():
-        return Evaluation(
-            Decision.HALTED,
-            reason="The card is " + status + ", not in force, so the annual fee cannot be "
-                   "deducted and the next due date does not move. The years that fall due "
-                   "meanwhile are collected on the first run after it is Active again.")
+        # A temporary block is the exception. The card cannot transact, but the
+        # card holder relationship stands and no new plastic is owed, so the
+        # annual fee is still collected on its due date - unless the bank's own
+        # rule says a block stops that too.
+        if is_temporarily_blocked(row) and block_halts_fee(row, config):
+            return Evaluation(
+                Decision.HALTED,
+                reason="The card is " + status + " on a temporary block (" +
+                       block_reason(row) + "). The bank's rule stops the annual fee while "
+                       "a card is blocked, so the next due date does not move; the years "
+                       "that fall due meanwhile are collected together on the first run "
+                       "after the block is lifted.")
+        if not is_temporarily_blocked(row):
+            return Evaluation(
+                Decision.HALTED,
+                reason="The card is " + status + ", not in force, so the annual fee cannot "
+                       "be deducted and the next due date does not move. The years that "
+                       "fall due meanwhile are collected on the first run after it is "
+                       "Active again.")
 
     if next_due is None:
         # No schedule yet, so the first annual fee is triggered by card activation.
@@ -304,6 +378,18 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
 
 def _remark(evaluation: Evaluation, row: dict, config: EngineConfig,
             upgrade: dict | None = None) -> str:
+    """The Reason / Remarks line, with the temporary block named where there is one."""
+    base = _base_remark(evaluation, row, config, upgrade)
+    if is_temporarily_blocked(row):
+        return ("Card temporarily blocked - " + block_reason(row)
+                + ". Card status: " + str(row.get(S.CARD_STATUS, "")).strip()
+                + ". The block stops the card, not the card holder relationship, so the "
+                  "annual fee is still collected on its due date. " + base)
+    return base
+
+
+def _base_remark(evaluation: Evaluation, row: dict, config: EngineConfig,
+                 upgrade: dict | None = None) -> str:
     """The Reason / Remarks line on a deduction record, kept to the point.
 
     The validity years used to be spelled out here; they are already in the
@@ -368,6 +454,15 @@ def process(row: dict, processing_date: date, config: EngineConfig,
     # just moved, so the waiver schedule would read it as a card in its first
     # year and give the new product away; the waiver years belong to the life
     # the card has already had, so the new product's fee is charged in full.
+    if is_temporarily_blocked(row):
+        trail.append((
+            "Temporary block " + DASH + " " + str(row.get(S.CARD_STATUS, "")).strip(),
+            block_reason(row) + ". The card cannot transact, but no plastic is owed and "
+            "the card holder relationship stands, so the annual fee is still collected "
+            "on its due date. Switch “a temporary block stops the annual fee too” "
+            "on in Configuration to halt it instead, and the years that fall due while "
+            "the card is blocked are collected together when it is lifted."))
+
     upgrade = upgrade_reversal(row, config, charge_date, paid_reference)
     force = max_waiver_year(config, product) if upgrade_pending(row) else None
     if upgrade:
@@ -506,6 +601,7 @@ def process(row: dict, processing_date: date, config: EngineConfig,
                          else ("TMS declined the deduction. No fee was taken and the schedule "
                                "was not advanced; the charge falls due again on the next run."))
     record.setdefault(S.REPLACEMENT, "")
+    record.setdefault(S.BLOCK_REASON, "")
     # How the amount was arrived at, carried with the record so the deduction
     # table can show the split. Not a column: the CSV and the grid ignore it.
     record[CALC_KEY] = {
