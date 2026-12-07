@@ -57,8 +57,10 @@ def is_inactive(status) -> bool:
 # None of them ends the card holder relationship and none of them issues a new
 # plastic. The card cannot transact, and the status goes to Suspended, but the
 # annual fee is a fee on the relationship: it is still collected on its due
-# date unless the bank's own rule says otherwise (AgingConfig.block_stops_fee,
-# or the aging system with that status in its stop list).
+# date. So is the fee on a card reported lost, damaged or terminated: once a
+# card has been activated the schedule rules, and the status column does not
+# stop it. The bank can say otherwise with AgingConfig.status_stops_fee, or
+# with the aging system for named statuses.
 BLOCK_HOLDER_REQUEST = "Card holder requested a temporary block"
 BLOCK_SUSPECTED_FRAUD = "Suspected suspicious or fraudulent activity"
 BLOCK_PIN_RETRIES = "Incorrect PIN entered more than {0} time(s), the configured limit"
@@ -94,11 +96,24 @@ def is_temporarily_blocked(row: dict) -> bool:
     return not is_lost_marked(row.get(S.CARD_STATUS))
 
 
-def block_halts_fee(row: dict, config: EngineConfig) -> bool:
-    """Does this card's block stop the annual fee as well as the card?"""
-    if not is_temporarily_blocked(row):
-        return True                 # not a temporary block: the old rule stands
-    return bool(config.aging.block_stops_fee)
+def status_halts_fee(row: dict, config: EngineConfig) -> bool:
+    """Does this card's status stop the annual fee as well as the card?
+
+    Only where the bank says so. The one state nothing can charge is a card
+    that has never been activated: the first annual fee is triggered by the
+    activation itself.
+    """
+    if is_inactive(row.get(S.CARD_STATUS)):
+        return True
+    return bool(config.aging.status_stops_fee)
+
+
+def charged_while_off(row: dict, config: EngineConfig) -> bool:
+    """Is this card charged on schedule while its status says it is off?"""
+    status = str(row.get(S.CARD_STATUS, "")).strip()
+    if not status or status.lower() == ACTIVE_STATUS.lower():
+        return False
+    return not status_halts_fee(row, config)
 
 
 def reinstates_on_activation(row: dict, processing_date: date) -> bool:
@@ -300,25 +315,27 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
     # cycle is lost; the years that fall due meanwhile are collected together
     # on the first run after the card is back in force.
     if status and status.lower() != ACTIVE_STATUS.lower():
-        # A temporary block is the exception. The card cannot transact, but the
-        # card holder relationship stands and no new plastic is owed, so the
-        # annual fee is still collected on its due date - unless the bank's own
-        # rule says a block stops that too.
-        if is_temporarily_blocked(row) and block_halts_fee(row, config):
+        # The first annual fee is triggered by activation; from then on the
+        # schedule rules. A card reported lost, damaged, terminated, closed or
+        # temporarily blocked still owes its annual fee when the fee-triggering
+        # month comes round, because none of those ends the card holder
+        # relationship the fee is charged on. Two things still stop it: a card
+        # that was never activated, and the bank's own rule.
+        if is_inactive(status):
             return Evaluation(
                 Decision.HALTED,
-                reason="The card is " + status + " on a temporary block (" +
-                       block_reason(row) + "). The bank's rule stops the annual fee while "
-                       "a card is blocked, so the next due date does not move; the years "
-                       "that fall due meanwhile are collected together on the first run "
-                       "after the block is lifted.")
-        if not is_temporarily_blocked(row):
+                reason="The card is " + status + ": the plastic has been issued and the "
+                       "card holder has not activated it, and the first annual fee is "
+                       "triggered by that activation. The next due date does not move.")
+        if config.aging.status_stops_fee:
+            why = (" on a temporary block (" + block_reason(row) + ")"
+                   if is_temporarily_blocked(row) else ", not in force")
             return Evaluation(
                 Decision.HALTED,
-                reason="The card is " + status + ", not in force, so the annual fee cannot "
-                       "be deducted and the next due date does not move. The years that "
-                       "fall due meanwhile are collected on the first run after it is "
-                       "Active again.")
+                reason="The card is " + status + why + ". This bank's rule holds the "
+                       "annual fee while a card is off, so it is not deducted and the next "
+                       "due date does not move. The years that fall due meanwhile are "
+                       "collected together on the first run after it is Active again.")
 
     if next_due is None:
         # No schedule yet, so the first annual fee is triggered by card activation.
@@ -378,14 +395,19 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
 
 def _remark(evaluation: Evaluation, row: dict, config: EngineConfig,
             upgrade: dict | None = None) -> str:
-    """The Reason / Remarks line, with the temporary block named where there is one."""
+    """The Reason / Remarks line, naming the state the charge was taken in."""
     base = _base_remark(evaluation, row, config, upgrade)
+    if not charged_while_off(row, config):
+        return base
+    status = str(row.get(S.CARD_STATUS, "")).strip()
     if is_temporarily_blocked(row):
         return ("Card temporarily blocked - " + block_reason(row)
-                + ". Card status: " + str(row.get(S.CARD_STATUS, "")).strip()
+                + ". Card status: " + status
                 + ". The block stops the card, not the card holder relationship, so the "
                   "annual fee is still collected on its due date. " + base)
-    return base
+    return ("Card status: " + status + " at the time of the charge. The annual fee is "
+            "deducted on the predefined schedule whatever the card's status, so it was "
+            "collected as configured. " + base)
 
 
 def _base_remark(evaluation: Evaluation, row: dict, config: EngineConfig,
@@ -454,14 +476,25 @@ def process(row: dict, processing_date: date, config: EngineConfig,
     # just moved, so the waiver schedule would read it as a card in its first
     # year and give the new product away; the waiver years belong to the life
     # the card has already had, so the new product's fee is charged in full.
-    if is_temporarily_blocked(row):
-        trail.append((
-            "Temporary block " + DASH + " " + str(row.get(S.CARD_STATUS, "")).strip(),
-            block_reason(row) + ". The card cannot transact, but no plastic is owed and "
-            "the card holder relationship stands, so the annual fee is still collected "
-            "on its due date. Switch “a temporary block stops the annual fee too” "
-            "on in Configuration to halt it instead, and the years that fall due while "
-            "the card is blocked are collected together when it is lifted."))
+    if charged_while_off(row, config):
+        off_status = str(row.get(S.CARD_STATUS, "")).strip()
+        if is_temporarily_blocked(row):
+            trail.append((
+                "Temporary block " + DASH + " " + off_status,
+                block_reason(row) + ". The card cannot transact, but no plastic is owed "
+                "and the card holder relationship stands, so the annual fee is still "
+                "collected on its due date. Switch \u201ca card\u2019s status holds its "
+                "annual fee\u201d on in Configuration to halt it instead, and the years "
+                "that fall due while the card is off are collected together when it is "
+                "back in force."))
+        else:
+            trail.append((
+                "Card status " + DASH + " " + off_status,
+                "The card is " + off_status + " and the fee-triggering month has come "
+                "round. The first annual fee is triggered by activation; after that the "
+                "schedule rules, whatever the card's status says, so the fee is deducted "
+                "as configured. Switch \u201ca card\u2019s status holds its annual "
+                "fee\u201d on in Configuration to halt it instead."))
 
     upgrade = upgrade_reversal(row, config, charge_date, paid_reference)
     force = max_waiver_year(config, product) if upgrade_pending(row) else None

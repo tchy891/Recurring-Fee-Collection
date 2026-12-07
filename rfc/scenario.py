@@ -27,7 +27,7 @@ SCENARIOS = {
              "The card was reported lost and suspended. A new plastic with a different PAN "
              "is issued; the anniversary date will be unchanged, so the paid period still "
              "stands."),
-    "replacement": ("Replacement card", "note",
+    "replacement": ("Card Replaced", "note",
                     "While card damaged, lost or replaced, a new PAN is issued; but "
                     "the anniversary date will be unchanged, so the paid period still "
                     "stands."),
@@ -269,6 +269,17 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
 
     label, kind, meaning = SCENARIOS[key]
     sc = Scenario(key=key, label=label, kind=kind, meaning=meaning)
+
+    # A card that is off and is charged anyway says so on its own record: the
+    # schedule rules once a card has been activated, whatever the status is.
+    status_now = str(row.get(S.CARD_STATUS, "")).strip()
+    if (status_now and status_now.lower() not in ("active", "inactive")
+            and "not" not in decision and "halted" not in decision
+            and "stopped" not in decision):
+        sc.extras.append(
+            "Card status " + status_now + " - the first annual fee is triggered by "
+            "activation and every year after it follows the schedule, so the fee is "
+            "deducted whatever the status says.")
 
     activation = parse_date(row.get(S.ACTIVATION))
     if key in ("replacement", "renewal") and activation:

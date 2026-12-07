@@ -136,28 +136,33 @@ else is assumed.
    product's first year is charged in full. The move is also not held back by
    the activation date - the card is already in force. The refund alone never
    moves the next due date; the annual fee deducted alongside it does.
-8. **A temporary block stops the card, not the card holder relationship.** Three
-   cases put a card on one: the card holder asks for a temporary block, the
-   activity on the card is suspected to be suspicious or fraudulent, or the PIN
-   is entered wrongly more times than the configured limit (Configuration ->
-   Temporary block). In each case the card status goes to **Suspended** and the
-   card cannot transact, but no new plastic is owed and the card holder is still
-   a customer - so the annual fee is still collected on its due date, and the
-   record says the card was blocked and why.
+8. **The first fee is triggered by activation; after that the schedule rules,
+   whatever the card's status says.** The first annual fee is deducted on the
+   card activation date. For every year after it, when the fee-triggering month
+   comes round the fee is deducted as configured - **regardless of the card's
+   current status**, and regardless of the card having been reported lost,
+   damaged, or put on a temporary block. None of those states ends the card
+   holder relationship the annual fee is charged on, and it is how the workbook
+   records them: a row whose status reads Terminated, or Suspended, still
+   carries its charge and a Success.
+   Three cases put a card on a **temporary block** - the card holder asks for
+   one, the activity on the card is suspected to be suspicious or fraudulent,
+   or the PIN is entered wrongly more times than the configured limit
+   (Configuration -> Card status and the annual fee). The status goes to
+   **Suspended**, the reason is written onto the row in **Block/Suspension
+   Reason**, and it travels onto the deduction record; lifting the block clears
+   it. The fee is untouched throughout.
    *(C001 asks for a block on 2 Jan 2027; the fee due 5 Mar 2027 still goes out,
    and the next due date still moves to 5 Mar 2028.)*
-   This is how the workbook records it: a row whose status reads Suspended, or
-   Terminated, still carries its charge and a Success. Where the bank's rule is
-   the other one, switch **a temporary block stops the annual fee too** on:
-   nothing is then collected while the block lasts, the next due date stands
-   still, and every year that fell due meanwhile is collected together on the
-   first run after the block is lifted. The aging system does the same for any
-   status listed in it.
-   A card that is **out of force** is a different state and is halted either
-   way: reported lost or stolen, terminated, closed, or a plastic that has never
-   been activated. Those are waiting on a new card; a block is not. The engine
-   never lifts a block by itself - only CMS does, and lifting it clears the
-   reason off the row.
+   Whatever state the charge was taken in is named on its own record, so a fee
+   taken from a card that was off can always be accounted for.
+   Two things still hold a fee. **A card that has never been activated** pays
+   nothing, because the first fee is triggered by the activation itself. And
+   where the bank's rule is the older one, **a card's status holds its annual
+   fee** (Configuration) stops the charge while a card is not Active: the next
+   due date stands still, and every year that falls due meanwhile is collected
+   together on the first run after it is back in force. The Aging System does
+   the same for named statuses only.
 9. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
    Defaults: Platinum annual fee BDT 5,000.00, VAT off, and the waiver schedule
    on - year 1 free, year 2 pays 20%, year 3 50%, year 4 the full amount.
@@ -208,9 +213,19 @@ case that put a card on a temporary block until it is lifted.
 
 - **Charging past card expiry.** The engine flags a charge dated after the expiry
   date as a warning rather than blocking it, because the workbook states no rule.
-- **Card status.** The sample charges whenever the due date has arrived, including
-  on rows reading Terminated, so the aging stop rule is off by default. Turn it on
-  in Configuration if the status should halt collection.
+- **Card status.** The schedule rules: a card that has been activated is charged
+  when its fee-triggering month comes round, whatever its status says. Two
+  switches hold it instead - the Aging System, for named statuses, and **a
+  card's status holds its annual fee**, for any status that is not Active. Both
+  are off by default.
+- **A renewed card not yet activated.** This is the one halt left on a card that
+  has already been activated once: where the next due date arrives while a
+  renewed or replacement plastic is still to be activated, the fee waits and is
+  collected on the day the card is activated. The workbook states it in words -
+  *"until the renewed card has been activated, the annual fee collection will be
+  halted"* - which is why it stands apart from the status rule. Whether it
+  should also follow the schedule regardless needs a rule; it is one line of
+  code either way.
 - **Scenario horizon.** "Run whole scenario" stops at the run-to date, which
   defaults to the last date in the reference sheet. Without it the engine would
   keep charging anniversaries indefinitely.

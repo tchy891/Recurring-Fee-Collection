@@ -65,12 +65,12 @@
         <div><b>{{ b.holder }}</b> &middot; {{ b.product }} is on a temporary block &mdash;
           <b>{{ b.status }}</b>. Reason for action: {{ b.reason }}.
           {% if b.halts %}
-            The bank&rsquo;s rule halts the annual fee while a block lasts, so the next due
-            date stays at {{ b.due }} and the years that fall due meanwhile are collected
-            together when it is lifted.
+            This bank&rsquo;s rule holds the annual fee while a card is off, so the next
+            due date stays at {{ b.due }} and the years that fall due meanwhile are
+            collected together when it is lifted.
           {% else %}
             The card cannot transact, but the card holder relationship stands, so the
-            annual fee is still collected on
+            annual fee is still deducted on schedule on
             <a href="/engine.html?proc_date={{ b.due_iso }}"><b>{{ b.due }}</b></a>.
           {% endif %}
           Lift it with <b>Update card status only</b> &rarr; Active, which clears the

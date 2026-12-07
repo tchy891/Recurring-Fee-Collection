@@ -230,7 +230,7 @@ def _blocked_cards(store, cfg=None) -> list:
             "due": format_date(due) if due else "",
             "due_iso": due.isoformat() if due else "",
             # whether the bank's rule lets the fee through while it lasts
-            "halts": bool(cfg is not None and cfg.aging.block_stops_fee),
+            "halts": bool(cfg is not None and cfg.aging.status_stops_fee),
         })
     return out
 
@@ -782,23 +782,29 @@ def schedule_page():
                                 "card fee owed is taken at end of day on its own date, and "
                                 "every annual year that fell due while the card was off is "
                                 "collected together.")
-                    elif goes_off and reason:
-                        tail = (" Temporary block: " + reason + ". The card cannot "
-                                "transact, but no new plastic is owed and the card holder "
-                                "relationship stands, so the annual fee is still collected "
-                                "on its due date" +
-                                (" - except that this bank's rule halts it while a card is "
-                                 "blocked, so the next due date stays where it is and the "
-                                 "years that fall due meanwhile are collected together "
-                                 "when the block is lifted."
-                                 if cfg.aging.block_stops_fee else
-                                 ". Switch “a temporary block stops the annual fee "
-                                 "too” on in Configuration to halt it instead."))
+                    elif cfg.aging.status_stops_fee:
+                        lead = ((" Temporary block: " + reason + ".") if reason else "")
+                        tail = (lead + " This bank's rule holds the annual fee while a "
+                                "card is " + now + ", so it is not deducted and the next "
+                                "due date stays where it is; the years that fall due "
+                                "meanwhile are collected together when the card is back in "
+                                "force. A plastic card fee is still charged - the bank "
+                                "charges for the card it issued.")
+                    elif now.lower() == engine_mod.INACTIVE_STATUS.lower():
+                        tail = (" An inactive card has been issued and not switched on, "
+                                "and the first annual fee is triggered by the activation "
+                                "itself, so nothing is deducted and the next due date "
+                                "stays where it is.")
                     else:
-                        tail = (" The annual fee is not deducted while a card is " + now +
-                                ", and the next due date stays where it is. A plastic card "
-                                "fee is still charged - the bank charges for the card it "
-                                "issued.")
+                        lead = ((" Temporary block: " + reason + ". The card cannot "
+                                 "transact, but no new plastic is owed and the card holder "
+                                 "relationship stands.") if reason else "")
+                        tail = (lead + " The annual fee is still deducted on the "
+                                "predefined schedule while a card is " + now + ": once a "
+                                "card has been activated the schedule rules, whatever the "
+                                "status says. Switch “a card’s status holds "
+                                "its annual fee” on in Configuration for the other "
+                                "rule. A plastic card fee is charged either way.")
                     flash("Card status updated for " + holder + ": " + (was or "none") +
                           " → " + now + "." + note + tail, "ok")
         elif action == "upgrade":
@@ -1076,7 +1082,12 @@ def deduction_page():
                            # the three card-level dates a replacement or a
                            # renewal turns on, called out in those rows
                            card_cols=[S.ANNIVERSARY, S.EXPIRY, S.ACTIVATION],
-                           card_event_kinds=["replacement", "renewal"],
+                           # every scenario where the card itself changed hands
+                           # or state: the three card-level dates are called out
+                           # in red on those rows
+                           card_event_kinds=["replacement", "lost", "renewal",
+                                             "upgrade", "downgrade", "change",
+                                             "blocked"],
                            collected=_total_collected(store),
                            refunded=_total_refunded(store),
                            refund_col=S.REFUND,
@@ -1238,7 +1249,7 @@ def config_page():
             cfg.product.waiver_schedule[year] = int(number(f"waiver_{year}",
                                                            cfg.product.waiver_schedule[year]))
         cfg.aging.stop_on_status_enabled = form.get("aging_enabled") == "on"
-        cfg.aging.block_stops_fee = form.get("block_stops_fee") == "on"
+        cfg.aging.status_stops_fee = form.get("status_stops_fee") == "on"
         cfg.aging.pin_retry_limit = max(1, int(number("pin_retry_limit",
                                                       cfg.aging.pin_retry_limit)))
         cfg.use_catalogue = form.get("use_catalogue") == "on"
