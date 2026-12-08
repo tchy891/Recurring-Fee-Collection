@@ -35,6 +35,81 @@ class FeeChargeConfig:
     force_post_over_limit: bool = True
 
 
+# --- how a product reckons its annual fee -----------------------------------
+# Two settings, each on its own, configurable per card product:
+#
+#   Where the fee starts counting
+#     issuance         - from the card issuance date, the anniversary the sheet
+#                        carries, whether or not the card was ever switched on
+#     first_activation - from the day the card holder first activated a card on
+#                        this account; the years before it are never chargeable
+#
+#   What is collected when more than one year has gone by
+#     all      - every pending year, together with the year ahead
+#     upcoming - the current/upcoming year alone; the dormant years are not
+#                added to the collection
+#
+# Neither is a property of this engine: a product states them, and the engine
+# does what the product says.
+FEE_START_ISSUANCE = "issuance"
+FEE_START_ACTIVATION = "first_activation"
+PENDING_ALL = "all"
+PENDING_UPCOMING = "upcoming"
+
+FEE_START_LABELS = {
+    FEE_START_ISSUANCE: "Card issuance date",
+    FEE_START_ACTIVATION: "First activation date",
+}
+PENDING_LABELS = {
+    PENDING_ALL: "Include all pending / missed years",
+    PENDING_UPCOMING: "Upcoming / current year only",
+}
+
+
+@dataclass
+class FeeRules:
+    """What a product says about where its fee starts and what it collects."""
+    start: str = FEE_START_ISSUANCE
+    pending: str = PENDING_ALL
+    product: str = ""
+
+    @property
+    def from_activation(self) -> bool:
+        return self.start == FEE_START_ACTIVATION
+
+    @property
+    def upcoming_only(self) -> bool:
+        return self.pending == PENDING_UPCOMING
+
+    @property
+    def start_label(self) -> str:
+        return FEE_START_LABELS.get(self.start, FEE_START_LABELS[FEE_START_ISSUANCE])
+
+    @property
+    def pending_label(self) -> str:
+        return PENDING_LABELS.get(self.pending, PENDING_LABELS[PENDING_ALL])
+
+    @property
+    def collects_phrase(self) -> str:
+        """What it collects, in a form that reads inside a sentence."""
+        return ("the upcoming/current year alone" if self.upcoming_only
+                else "every pending year together with the year ahead")
+
+    @property
+    def summary(self) -> str:
+        return self.start_label + " · " + self.pending_label
+
+
+def clean_start(value, fallback=FEE_START_ISSUANCE) -> str:
+    text = str(value or "").strip()
+    return text if text in FEE_START_LABELS else fallback
+
+
+def clean_pending(value, fallback=PENDING_ALL) -> str:
+    text = str(value or "").strip()
+    return text if text in PENDING_LABELS else fallback
+
+
 @dataclass
 class ProductConfig:
     """Product Configuration: the product and the waiver rule attached to it."""
@@ -45,6 +120,10 @@ class ProductConfig:
     # Year 1 is free (the whole fee is waived), year 2 pays a fifth, year 3
     # half, and from year 4 the customer pays in full.
     waiver_schedule: dict = field(default_factory=lambda: {1: 0, 2: 20, 3: 50, 4: 100})
+
+    # The two rules above, for every card priced from this single configuration.
+    fee_start: str = FEE_START_ISSUANCE
+    pending_policy: str = PENDING_ALL
 
 
 @dataclass
@@ -97,6 +176,10 @@ class ProductProfile:
     waiver_enabled: bool = False
     waiver_schedule: dict = field(default_factory=lambda: {1: 0, 2: 20, 3: 50, 4: 100})
     replacement_fee: float = 150.00   # the plastic card fee for this product
+    # Where this product's fee starts counting, and what it collects when more
+    # than a year has gone by. Both are the product's own business.
+    fee_start: str = FEE_START_ISSUANCE
+    pending_policy: str = PENDING_ALL
 
 
 def default_catalogue() -> dict:
@@ -185,6 +268,22 @@ class EngineConfig:
         if old is None or new is None or old == new:
             return MOVE_CHANGE
         return MOVE_UPGRADE if new > old else MOVE_DOWNGRADE
+
+    def rules_for(self, product: str = None) -> FeeRules:
+        """The fee rules the given product states, or the single configuration's.
+
+        A product only speaks for itself while per-product pricing is on; with
+        it off every card is reckoned on the one configuration, exactly as it is
+        priced on it.
+        """
+        profile = self.profile_for(product)
+        if profile is not None:
+            return FeeRules(clean_start(profile.fee_start),
+                            clean_pending(profile.pending_policy),
+                            str(product or "").strip())
+        return FeeRules(clean_start(self.product.fee_start),
+                        clean_pending(self.product.pending_policy),
+                        str(product or "").strip())
 
     def profile_for(self, product: str):
         """The profile to price a card with, or None to use the single config."""

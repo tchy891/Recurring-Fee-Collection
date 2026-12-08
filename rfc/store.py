@@ -23,6 +23,12 @@ SAMPLE_MULTI = os.path.join(DATA_DIR, "Card Holders Fee Schedule - 15 Holders.cs
 SAMPLE_LOST = os.path.join(DATA_DIR, "Card Holders Fee Schedule - Card Lost.csv")
 SAMPLE_CREDIT = os.path.join(DATA_DIR,
                              "Card Holders Fee Schedule - Credit Limit.csv")
+SAMPLE_NEVER = os.path.join(DATA_DIR,
+                            "Card Holders Fee Schedule - Never Activated.csv")
+SAMPLE_POLICY = os.path.join(DATA_DIR,
+                             "Card Holders Fee Schedule - Fee Start Policy.csv")
+SAMPLE_LOSTDORMANT = os.path.join(
+    DATA_DIR, "Card Holders Fee Schedule - Lost and Dormant.csv")
 SAMPLE_MIXED = os.path.join(DATA_DIR,
                             "Card Holders Fee Schedule - Mixed 12 Holders.csv")
 
@@ -221,6 +227,58 @@ class DataStore:
                    reference_deductions=[],
                    source_name="Card Holders Fee Schedule - Credit Limit.csv (sample)",
                    source_key="credit",
+                   baseline=[dict(r) for r in schedule])
+
+    @classmethod
+    def from_never_sample(cls) -> "DataStore":
+        """One card holder who is given a card and never activates it.
+
+        Six snapshots of the same card and nothing else: the first annual fee is
+        triggered by an activation that never comes, so no anniversary charges
+        anything, the plastic expires unused, and the renewed card on the same
+        PAN keeps the anniversary it always had.
+        """
+        schedule, notes = load_sample(SAMPLE_NEVER, S.SCHEDULE_COLUMNS)
+        stamp_today(schedule)
+        return cls(schedule=schedule, deductions=[], schedule_notes=notes,
+                   reference_deductions=[],
+                   source_name="Card Holders Fee Schedule - Never Activated.csv (sample)",
+                   source_key="never",
+                   baseline=[dict(r) for r in schedule])
+
+    @classmethod
+    def from_policy_sample(cls) -> "DataStore":
+        """The product-level fee rules, two configurations side by side.
+
+        The same facts on every card - issued 20 March 2025, activated 20 March
+        2028 - read through a product that counts from the issuance date and
+        collects every pending year, and one that counts from the first
+        activation and collects the upcoming year alone. The third card holder
+        is the replacement rule: a new plastic in the post holds nothing up.
+        """
+        schedule, notes = load_sample(SAMPLE_POLICY, S.SCHEDULE_COLUMNS)
+        stamp_today(schedule)
+        return cls(schedule=schedule, deductions=[], schedule_notes=notes,
+                   reference_deductions=[],
+                   source_name="Card Holders Fee Schedule - Fee Start Policy.csv (sample)",
+                   source_key="policy",
+                   baseline=[dict(r) for r in schedule])
+
+    @classmethod
+    def from_lost_dormant_sample(cls) -> "DataStore":
+        """Two card holders whose cards went wrong after they were activated.
+
+        One lost the card two days in and never told the bank; one stopped
+        using it until the status went Dormant. Neither stops the annual fee:
+        the schedule is what it runs on.
+        """
+        schedule, notes = load_sample(SAMPLE_LOSTDORMANT, S.SCHEDULE_COLUMNS)
+        stamp_today(schedule)
+        return cls(schedule=schedule, deductions=[], schedule_notes=notes,
+                   reference_deductions=[],
+                   source_name="Card Holders Fee Schedule - Lost and Dormant.csv "
+                               "(sample)",
+                   source_key="lostdormant",
                    baseline=[dict(r) for r in schedule])
 
     @classmethod

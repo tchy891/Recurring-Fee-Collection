@@ -31,6 +31,18 @@
                 type="submit" name="action" value="samplecredit"
                 data-tip="One card holder and one scenario, with nothing else on the sheet: the available credit limit has finished.&#10;Three snapshots of the same card - the first fee on activation 15 March 2025, a routine cycle on 5 March 2026, and on 5 March 2027 the annual fee of BDT 5,000 falling due against a credit limit of BDT 500,000 that is already fully drawn.&#10;The fee is force-posted: the outstanding balance goes to BDT 505,000 and the available credit limit to BDT -5,000, which a statement shows as BDT CR 5,000.">
           Load Credit Limit Scenario</button>
+        <button class="btn {% if store.source_key == 'lostdormant' %}is-current{% endif %}"
+                type="submit" name="action" value="samplelostdormant"
+                data-tip="Two card holders whose cards went wrong after they were activated, and whose annual fee carried on regardless.&#10;C001 activated on 12 April 2025, lost the card two days later and never reported it - so nothing in CMS changed and the fee due 5 March 2026 was taken as scheduled.&#10;C002 activated on the same day and then stopped using the card; with no transactions for months the status went Dormant, and the fee was taken all the same. Dormancy belongs to CASA accounts and the CBS, not really to a credit card.">
+          Load Lost and Dormant Scenario</button>
+        <button class="btn {% if store.source_key == 'policy' %}is-current{% endif %}"
+                type="submit" name="action" value="samplepolicy"
+                data-tip="The two product-level settings, side by side on the same facts: every card holder here was issued a card on 20 March 2025 and activated it on 20 March 2028.&#10;C001 is on Platinum, which counts from the card issuance date and collects every pending year - four years at once, BDT 20,000.&#10;C002 is on Gold, which counts from the first activation date and collects the upcoming year alone - one year.&#10;C003 shows the replacement rule: the new plastic is still in the post on the due date, and the annual fee is collected all the same, on the anniversary the card has always had.">
+          Load Fee Start Policy Scenario</button>
+        <button class="btn {% if store.source_key == 'never' %}is-current{% endif %}"
+                type="submit" name="action" value="samplenever"
+                data-tip="One card holder who is given a card and never activates it, and nothing else on the sheet.&#10;A card&rsquo;s non-transactional fees, the annual fee among them, cannot be charged before activation - so none of the three anniversaries collects anything, the plastic expires on 31 March 2028 having never been used, and the renewed card issued on 15 February 2028 keeps the same PAN and the same 1 March 2025 anniversary, with a new expiry of 28 February 2031.&#10;Every row reads Not Charged, whatever date the engine is run on.">
+          Load Never Activated Scenario</button>
         <button class="btn {% if store.source_key == 'mixed' %}is-current{% endif %}"
                 type="submit" name="action" value="samplemixed"
                 data-tip="Twelve card holders in every state at once: five on a routine cycle, one awaiting its first fee on activation, two reported lost and suspended, and four terminated - damaged, expired, renewed but not yet activated, and one closed.">
@@ -150,6 +162,7 @@
               <option value="{{ card.index }}" data-created="{{ card.created }}"
                       data-activated="{{ card.activated }}" data-expiry="{{ card.expiry }}"
                       data-validity="{{ card.validity }}" data-status="{{ card.status }}"
+                      data-billing="{{ card.billing }}"
                 >{{ card.label }}</option>
             {% endfor %}
           </select>
@@ -170,6 +183,32 @@
         </div>
       </div>
       <div class="row">
+        <div class="field">
+          <label for="cancelled_on" data-tip="The day the card holder asked for the card to be discontinued. Recorded on the card with the reason and the channel the request came in on; nothing is charged on a cancelled card again, and nothing is charged for the cancelling.&#10;Only read when the new status is a cancellation.">Cancelled on</label>
+          <input type="date" id="cancelled_on" name="cancelled_on">
+          <p class="hint" id="cancelNote" style="margin:4px 0 0"></p>
+        </div>
+        <div class="field">
+          <label for="cancel_reason" data-tip="Why the card was cancelled, in the card holder&rsquo;s own terms - they received the card and decided not to proceed with it, say. Recorded on the card.">Cancellation reason</label>
+          <input type="text" id="cancel_reason" name="cancel_reason"
+                 placeholder="Closed by card holder">
+        </div>
+        <div class="field">
+          <label for="cancel_channel" data-tip="How the request reached the bank. Recorded on the card alongside the date and the reason.">Request channel</label>
+          <select id="cancel_channel" name="cancel_channel">
+            {% for channel in cancel_channels %}
+              <option value="{{ channel }}">{{ channel }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field" style="max-width:220px">
+          <label for="billing_day" data-tip="The day of the anniversary month the annual fee falls on. The card holder may ask for a different one at any time - 5 to 10, say - and only this day moves: the anniversary, the card&rsquo;s year and the fee itself are untouched.">Billing cycle day</label>
+          <input type="number" min="1" max="31" id="billing_day" name="billing_day"
+                 value="">
+          <p class="hint" id="billingNote" style="margin:4px 0 0"></p>
+        </div>
         <div class="field">
           <label for="block_reason" data-tip="Why the card is going off, where the bank can name it. Three cases put a card on a temporary block: the card holder asks for one, the activity on the card looks suspicious or fraudulent, or the PIN is entered wrongly more times than the limit set in Configuration.&#10;The reason is written onto the row, travels onto the deduction record, and is cleared the moment the card goes back to Active. It is only read when the new status is one the block uses - Suspended, Blocked or Temporarily Blocked.&#10;A card reported lost is not this: that card is waiting on a new plastic, so use Suspended / Lost marked and Record replacement.">Reason for action
             <span class="hint" style="font-weight:400">(temporary block)</span></label>
@@ -201,6 +240,9 @@
         <button class="btn btn--primary" type="submit" name="action" value="replacement"
                 data-tip="The CMS issues a new plastic: writes the issue date, the new expiry and the status, keeps the anniversary, and puts the plastic card fee in the engine&rsquo;s path for end of day on the issue date. The next due date does not move - only a collected annual fee moves that.">
           Record replacement</button>
+        <button class="btn" type="submit" name="action" value="billing" formnovalidate
+                data-tip="Changes the billing cycle day on the card holder&rsquo;s request - the day of the anniversary month the annual fee falls on. A fee already scheduled moves to the new day of the same month; the anniversary, the card year and everything counted from them stay exactly where they are.">
+          Change billing cycle day</button>
         <button class="btn" type="submit" name="action" value="status" formnovalidate
                 data-tip="Move the card between states without issuing a plastic - lost marked to Active, Active to Terminated, Active to Suspended on a temporary block, and back again. Give a Reason for action with a blocking status and it is recorded against the card; moving back to Active clears it. The schedule list, the engine and the deduction list all read the new state on the next run.">
           Update card status only</button>
@@ -417,10 +459,17 @@
       var oldStatus = document.getElementById("old_status");
       var status = document.getElementById("status");
       var statusNote = document.getElementById("statusNote");
+      var billingDay = document.getElementById("billing_day");
+      var billingNote = document.getElementById("billingNote");
       var blockReason = document.getElementById("block_reason");
       var blockOther = document.getElementById("block_other");
       var blockNote = document.getElementById("blockNote");
       var blockStatuses = {{ block_statuses|tojson }};
+      var cancelStatuses = {{ cancelled_statuses|tojson }};
+      var cancelledOn = document.getElementById("cancelled_on");
+      var cancelReason = document.getElementById("cancel_reason");
+      var cancelChannel = document.getElementById("cancel_channel");
+      var cancelNote = document.getElementById("cancelNote");
 
       var expiryNote = document.getElementById("expiryNote");
 
@@ -450,6 +499,29 @@
           : "Carried with either button: activating a card is what reinstates it.";
 
         describeBlock();
+        describeBilling();
+        describeCancel();
+      }
+
+      /* The three facts a cancellation records. They are only read when the
+         card is going to a cancelled status, so they stay out of the way. */
+      function describeCancel() {
+        if (!cancelledOn) return;
+        var ending = cancelStatuses.indexOf(status.value) >= 0;
+        [cancelledOn, cancelReason, cancelChannel].forEach(function (el) {
+          el.disabled = !ending;
+        });
+        if (!ending) {
+          cancelNote.textContent = status.value === "Active"
+            ? "Moving back to Active clears any cancellation recorded on the card."
+            : status.value + " is not a cancellation, so nothing is recorded here.";
+          return;
+        }
+        if (!cancelledOn.value) {
+          cancelledOn.value = new Date().toISOString().slice(0, 10);
+        }
+        cancelNote.textContent = "Nothing is charged on the card again - no annual "
+          + "fee, and no fee for the cancelling. The card account may still be live.";
       }
 
       /* The reason is only read when the card is going onto a block, and the
@@ -493,9 +565,24 @@
           + " from creation, to the end of that month.";
       }
 
+      /* The billing cycle day opens on the card's own, so submitting without
+         touching it changes nothing; the note says what a change would move. */
+      function describeBilling() {
+        if (!billingDay) return;
+        var opt = pick.options[pick.selectedIndex];
+        var was = opt ? (opt.getAttribute("data-billing") || "") : "";
+        var now = billingDay.value;
+        billingNote.textContent = (!was || !now || now === was)
+          ? "Day " + (was || "?") + " of the anniversary month. Change it only if the "
+            + "card holder asks."
+          : "Day " + was + " → " + now + ". The anniversary does not move; only the day "
+            + "of the month the fee falls on.";
+      }
+
       function fill() {
         var opt = pick.options[pick.selectedIndex];
         if (!opt) return;
+        if (billingDay) { billingDay.value = opt.getAttribute("data-billing") || ""; }
         created.value = opt.getAttribute("data-created") || "";
         activated.value = opt.getAttribute("data-activated") || "";
         expiry.value = opt.getAttribute("data-expiry") || "";
@@ -516,6 +603,8 @@
 
       pick.addEventListener("change", fill);
       status.addEventListener("change", describeStatus);
+      describeCancel();
+      if (billingDay) { billingDay.addEventListener("input", describeBilling); }
       blockReason.addEventListener("change", describeBlock);
       describeBlock();
       created.addEventListener("change", deriveExpiry);

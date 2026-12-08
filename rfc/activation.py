@@ -15,7 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .dateutils import add_years, next_due_date
+from .config import FeeRules
+from .dateutils import add_years, due_after_activation
 
 
 @dataclass
@@ -37,6 +38,11 @@ class ActivationPlan:
     first_anniversary: date
     cycles: list
     next_due: date
+    # Years that elapsed before the charge but which the product does not
+    # collect: either they fall before the first activation and this product
+    # counts from there, or the product collects the upcoming year alone.
+    dropped: int = 0
+    reason: str = ""
 
     @property
     def pending(self) -> list:
@@ -56,13 +62,21 @@ class ActivationPlan:
 
 
 def plan(anniversary: date, activation: date, billing_day: int,
-         max_year: int = 4) -> ActivationPlan:
-    """Work out what the first charge has to cover."""
+         max_year: int = 4, rules: FeeRules = None) -> ActivationPlan:
+    """Work out what the first charge has to cover.
+
+    The product says how much of the past is chargeable. A product that counts
+    from the first activation owes nothing for the years before it, and a
+    product that collects the upcoming year alone owes nothing for the years
+    that went by either - in both cases the first charge is one year, and the
+    anniversary the card was issued on is kept all the same.
+    """
+    rules = rules or FeeRules()
     first_anniversary = add_years(anniversary, 1)
     over = activation > first_anniversary
 
     cycles: list = []
-    if over:
+    if over and not (rules.from_activation or rules.upcoming_only):
         # Every anniversary year that finished before the card was activated.
         step = 0
         while True:
@@ -76,8 +90,29 @@ def plan(anniversary: date, activation: date, billing_day: int,
             if step > 40:                      # a guard, never reached in practice
                 break
 
-    due = next_due_date(activation, anniversary.month, billing_day)
+    due = due_after_activation(anniversary, activation, billing_day)
+    # The card year the upcoming cycle belongs to is the life the card has had,
+    # not the number of cycles being billed: a product that forgives the
+    # dormant years still has a card in its fourth year once four have passed.
+    elapsed = 0
+    step = 0
+    while add_years(anniversary, step + 1) <= activation:
+        elapsed += 1
+        step += 1
+        if step > 40:
+            break
     cycles.append(Cycle("upcoming", activation, due - timedelta(days=1),
-                        min(len(cycles) + 1, max_year)))
+                        min(elapsed + 1, max_year)))
 
-    return ActivationPlan(over, first_anniversary, cycles, due)
+    dropped, reason = 0, ""
+    if over and rules.from_activation:
+        dropped = elapsed
+        reason = ("The " + str(elapsed) + " year(s) before the first activation are "
+                  "not chargeable, so they are not collected: no annual fee is owed "
+                  "for a card that was never switched on.")
+    elif over and rules.upcoming_only:
+        dropped = elapsed
+        reason = ("The " + str(elapsed) + " year(s) that went by while the card was "
+                  "dormant are not added to this collection.")
+
+    return ActivationPlan(over, first_anniversary, cycles, due, dropped, reason)

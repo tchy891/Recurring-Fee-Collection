@@ -105,6 +105,29 @@ def next_due_date(charge_date: date, anniversary_month: int, billing_day: int) -
     raise ValueError("could not derive a next due date")
 
 
+def due_after_activation(anniversary: date, activation: date,
+                         billing_day: int) -> date:
+    """The next due date once a card is activated.
+
+    The billing-cycle day of the anniversary month, in the anniversary year
+    that follows the activation - because the anniversary year the activation
+    falls in is the year the charge on activation has just bought.
+
+    Taking the next occurrence of the billing day instead would cut that first
+    year short wherever the billing day falls later in the month than the
+    activation: a card on a 1 March anniversary, activated 1 March with a
+    billing cycle day of 10, would fall due again nine days later instead of
+    on 10 March the following year.
+    """
+    step = 1
+    while step <= 60:
+        boundary = add_years(anniversary, step)
+        if boundary > activation:
+            return clamp_day(boundary.year, anniversary.month, billing_day)
+        step += 1
+    raise ValueError("could not derive a due date after activation")
+
+
 def billing_on_or_after(anniversary: date, billing_day: int) -> date:
     """The billing-cycle day of the anniversary month, never before the anniversary.
 

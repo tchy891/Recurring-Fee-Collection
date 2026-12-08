@@ -46,6 +46,12 @@ SCENARIOS = {
                "The card holder moved to a different product of the same standing. The "
                "unused months of the old product's year are refunded first, and the new "
                "product's annual fee is deducted after it, at the same end of day."),
+    "cancelled": ("Card cancelled", "skip",
+                  "The card holder asked for this card to be discontinued. The card is "
+                  "cancelled: no annual fee is charged on it again, and no fee is "
+                  "charged for the cancelling either. The day, the reason and the "
+                  "channel the request came in on are recorded against the card. The "
+                  "card account itself is a separate matter and may still be live."),
     "blocked": ("Temporary block", "note",
                 "The card is blocked for a while - the card holder asked for it, the "
                 "activity looked fraudulent, or the PIN was entered wrongly more times "
@@ -127,6 +133,8 @@ def _classify(text: str, has_fee: bool) -> str:
     low = (text or "").lower()
     if not low.strip():
         return "scheduled" if has_fee else "unknown"
+    if "cancelled" in low or "discontinue" in low:
+        return "cancelled"
     # A temporary block is read first: the row says so in its own words, and a
     # block is not a loss, a replacement or a renewal.
     if "temporarily blocked" in low or "temporary block" in low:
@@ -165,11 +173,14 @@ def from_row(row: dict, config=None) -> Scenario:
     upgraded_from = str(row.get(S.UPGRADE_FROM, "") or "").strip()
     refund = str(row.get(S.REFUND, "") or "").strip()
     blocked = str(row.get(S.BLOCK_REASON, "") or "").strip()
+    cancelled = str(row.get(S.CANCELLED_ON, "") or "").strip()
 
     # A plastic card fee says what it is in the Fee Type column.
     if str(row.get(S.FEE_TYPE, "")).strip().lower() == "replacement fee":
         blob = (remarks + " " + str(row.get(S.CARD_STATUS, ""))).lower()
         key = "lost" if ("lost" in blob or "stolen" in blob) else "replacement"
+    elif cancelled:
+        key = "cancelled"
     elif upgraded_from or refund:
         # The row says it itself: a product it came from, or money paid back.
         key = move_key(row, config, remarks)
@@ -199,6 +210,16 @@ def from_row(row: dict, config=None) -> Scenario:
             line += (": BDT " + refund + " of the unused " + (upgraded_from or "old product")
                      + " year is refunded first, then the annual fee is deducted")
         sc.extras.append(line)
+    if cancelled:
+        sc.extras.append(
+            "Cancelled " + str(row.get(S.CANCELLED_ON, "")).strip()
+            + ((". Reason: " + str(row.get(S.CANCEL_REASON, "")).strip())
+               if row.get(S.CANCEL_REASON) else "")
+            + ((". Requested through "
+                + str(row.get(S.CANCEL_CHANNEL, "")).strip())
+               if row.get(S.CANCEL_CHANNEL) else "")
+            + ". Nothing is charged on the card again - no annual fee, "
+              "and no fee for the cancelling.")
     available = str(row.get(S.AVAILABLE, "") or "").strip()
     if available.startswith("-"):
         sc.extras.append(
@@ -244,6 +265,20 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
             + ", and the new product's annual fee is deducted after it.")
         return sc
 
+    if str(row.get(S.CANCELLED_ON, "") or "").strip() or "cancel" in decision:
+        label, kind, meaning = SCENARIOS["cancelled"]
+        sc = Scenario(key="cancelled", label=label, kind=kind, meaning=meaning)
+        sc.extras.append(
+            "Cancelled " + str(row.get(S.CANCELLED_ON, "")).strip()
+            + ((". Reason: " + str(row.get(S.CANCEL_REASON, "")).strip())
+               if row.get(S.CANCEL_REASON) else "")
+            + ((". Requested through "
+                + str(row.get(S.CANCEL_CHANNEL, "")).strip())
+               if row.get(S.CANCEL_CHANNEL) else "")
+            + ". Nothing is charged on the card again - no annual fee, "
+              "and no fee for the cancelling.")
+        return sc
+
     blocked = str(row.get(S.BLOCK_REASON, "") or "").strip()
     if blocked:
         label, kind, meaning = SCENARIOS["blocked"]
@@ -282,7 +317,8 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
     status_now = str(row.get(S.CARD_STATUS, "")).strip()
     if (status_now and status_now.lower() not in ("active", "inactive")
             and "not" not in decision and "halted" not in decision
-            and "stopped" not in decision):
+            and "stopped" not in decision and "cancel" not in decision
+            and not str(row.get(S.CANCELLED_ON, "") or "").strip()):
         sc.extras.append(
             "Card status " + status_now + " - the first annual fee is triggered by "
             "activation and every year after it follows the schedule, so the fee is "

@@ -93,6 +93,9 @@ modules; nothing in `rfc/` imports Streamlit.
 | **Single Card Holder** | The supplied workbook: one card through activation, a damaged card replaced, a renewal after expiry, a product upgrade and a downgrade, a temporary block, and a credit line that has run out. The Validation page compares against this one. |
 | **Card Lost** | The same card holder through a reported loss, then the same later scenarios. |
 | **Credit Limit** | One card holder, one row, one calculation: the available credit limit has finished and the annual fee is force-posted. Nothing else is on the sheet. |
+| **Never Activated** | One card holder who is given a card and never activates it: three anniversaries, an expiry on an unused plastic, and a renewed card on the same PAN. Nothing is charged on any of it — and then the cases that follow: Case 1, the bank's calls bring the holder in on 1 Mar 2029 and the billing cycle day moves 5 → 10; Case 2, the holder calls Customer Care on 10 Feb 2028 to discontinue; Case 3, the card is lost before it is ever activated, replaced on a new PAN, and the second card's activation is charged as the first card's fee. |
+| **Lost and Dormant** | Two card holders whose cards went wrong after activation: one lost the card two days in and never told the bank, one stopped using it until the status went Dormant. The annual fee runs on the configured schedule through both. |
+| **Fee Start Policy** | The two product-level rules side by side on the same facts: a card issued 20 Mar 2025 and activated 20 Mar 2028, read through a product that counts from issuance and collects every pending year, one that counts from the first activation and collects the upcoming year alone, and a reissued card whose fee is not held up by the plastic in the post. |
 | **Mixed 12 Holders** | Twelve cards in every state at once - running, lost, terminated, blocked, moving product - each priced from its own product profile. |
 | **Multiple Card Holders** | Fifteen cards across all five products, for a full scheduler run. |
 - **Recurring Fee Engine** — pick a processing date and run. Every record shows
@@ -197,7 +200,93 @@ else is assumed.
    next due date does not move, and the fee falls due again on the next run -
    the same road a TMS decline takes, and the record says which of the two it
    was.
-10. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
+10. **No activation, no fee.** A credit card's non-transactional fees, the annual
+    fee among them, cannot be charged before activation
+    ([Bangladesh Bank, via The Daily Star](https://www.thedailystar.net/business/banking/news/no-charge-credit-card-activation-bangladesh-bank-2962746)).
+    A card that carries no activation date at all has been issued and never
+    switched on: no anniversary collects anything, however many go by, and the
+    plastic card fee on a replacement waits with it - an issuance fee is a
+    non-transactional fee too. The card can expire unused and be renewed on the
+    same PAN, which keeps the anniversary it always had and takes a new expiry,
+    and still nothing is owed. The money starts on the day the card holder
+    activates a card, and not before.
+    *(Issued on a 1 March 2025 anniversary, never activated: nothing on 5 March
+    2026, 2027 or 2028; the plastic expires 31 March 2028 unused; the renewed
+    card created 15 February 2028 expires 28 February 2031 and is not charged
+    for either.)*
+    A card that **has** been activated is a different matter: the replacement
+    after a loss still carries its plastic card fee, because that holder has
+    switched a card on - and its annual fee is not held up by the new plastic
+    being in the post either (see rule 11).
+11. **Where the fee starts, and what it collects, are the card product's own
+    rules.** Two settings, each independently configurable per product
+    (Configuration -> per-product pricing, or the single Product configuration
+    for a flat-priced sheet). Nothing here is hardcoded to a product; any future
+    product may use either combination.
+
+    **A. Annual fee calculation start point**
+    - *Card issuance date* - the fee accrues from the anniversary the card was
+      issued on, whether or not the card was ever switched on. When it is
+      activated, the pending years may be collected according to B.
+    - *First activation date* - the fee counts from the day the card holder
+      first activated a card on this account. The years before it are never
+      chargeable.
+
+    **B. Pending annual fee collection policy**
+    - *Include all pending / missed years* - every unpaid year from the start
+      point, collected together with the year ahead, each priced on its own
+      year's configuration.
+    - *Upcoming / current year only* - the current year alone. The dormant years
+      are not added to the collection, and the schedule moves past them.
+
+    *(Issued 20 Mar 2025, activated 20 Mar 2028, BDT 5,000 a year. Issuance +
+    all pending: 2025, 2026, 2027 and 2028 together, BDT 20,000. First
+    activation + upcoming only: BDT 5,000. The same two settings govern a card
+    that fell behind after it was activated.)*
+
+    The anniversary never moves for either: the start point decides which years
+    are chargeable, not where the cycle sits, and the card's own year - which
+    the waiver reads - is still counted from the anniversary, so a card in its
+    fourth year pays in full however few years are collected.
+
+    **First-ever activation and a later reissue are different events.** The
+    first-ever activation is what the start point refers to, and the engine
+    records it on the card as **First Activation Date**, which never moves
+    again. After it, a replacement or reissued card does **not** wait to be
+    activated before its annual fee is processed: the fee is on the card holder
+    relationship and the original anniversary, not on the plastic in the post.
+    The engine reads the product's pending/current-year configuration and
+    collects accordingly. Only a card holder who has **never** activated
+    anything waits (rule 10).
+12. **The billing cycle day is the card holder's to change.** It says which day
+    of the anniversary month the annual fee falls on, and nothing else. A change
+    moves a fee already scheduled to the new day of the same month; the
+    anniversary, the card's year, the waiver and the amount are untouched.
+    *(Activated 1 Mar 2029 with the day moved 5 → 10: the fee is taken on the
+    activation date and the next one falls on 10 Mar 2030.)*
+    The year an activation buys always runs a full year from it, so the next due
+    date is the billing-cycle day of the anniversary month in the anniversary
+    year **after** the activation - never a few days later because the billing
+    day happens to fall later in the month than the activation.
+13. **A cancelled card is the end of that card.** A card holder who receives a
+    card and decides not to proceed with it may call Customer Care and ask for
+    it to be discontinued. The card status goes to **Cancelled**, and three
+    facts are recorded on it: **Cancellation Date**, **Cancellation Reason** and
+    **Cancellation Request Channel**. From then on nothing is charged on that
+    card - no annual fee, and no fee for the cancelling - and its next due date
+    stands where it stopped. A plastic issued against it is not charged for
+    either. The card *account* is a separate matter and may well still be live.
+    *(Never activated, cancelled by phone on 10 Feb 2028: nothing is owed for
+    2025 to 2028, nothing on the cancellation, and nothing after it.)*
+    Bringing the card back to **Active** clears the cancellation off the row.
+14. **Every other status leaves the annual fee alone** (rule 10). A card lost
+    and never reported stays Active as far as the bank knows, and its fee is
+    deducted on the configured schedule when the month comes round. A card with
+    no activity for three or six months goes **Dormant**, and a dormant card's
+    annual fee collection does not stop either. *(Dormancy belongs to CASA
+    accounts and is managed by the CBS rather than by a card system; the engine
+    treats the status the way it treats every other one.)*
+15. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
    Defaults: Platinum annual fee BDT 5,000.00, VAT off, and the waiver schedule
    on - year 1 free, year 2 pays 20%, year 3 50%, year 4 the full amount.
 
@@ -222,7 +311,7 @@ Card Status, Expiry date and Activation Date differ on later rows because those
 change through CMS events (damage replacement, renewal), not through the fee
 engine. The Validation screen reports them separately for that reason.
 
-The schedule is 20 columns and the deduction table 26. A sheet that carries extra
+The schedule is 24 columns and the deduction table 30. A sheet that carries extra
 columns loads fine; anything outside those sets is ignored. The last two schedule
 columns - **Upgraded from Product** and **Product Upgrade date** - are blank on an
 ordinary row and carry a product move - upgrade or downgrade - until the night it
@@ -231,7 +320,11 @@ on it. **Block/Suspension Reason** is blank on an ordinary row too, and names th
 case that put a card on a temporary block until it is lifted. **Total Credit
 Limit** and **Purchase Outstanding** carry the card account's credit line, and
 the deduction table adds **Available Credit Limit** for what is left of it once
-the fee has been posted.
+the fee has been posted. **First Activation Date** is the day the card holder
+first switched a card on for the account; unlike Activation Date it belongs to
+the account rather than to the plastic, and it never moves. **Cancellation
+Date**, **Cancellation Reason** and **Cancellation Request Channel** are the
+three facts recorded when a card holder asks for a card to be discontinued.
 
 ## Known gaps, needing a rule before they are built
 
@@ -255,14 +348,6 @@ the fee has been posted.
   switches hold it instead - the Aging System, for named statuses, and **a
   card's status holds its annual fee**, for any status that is not Active. Both
   are off by default.
-- **A renewed card not yet activated.** This is the one halt left on a card that
-  has already been activated once: where the next due date arrives while a
-  renewed or replacement plastic is still to be activated, the fee waits and is
-  collected on the day the card is activated. The workbook states it in words -
-  *"until the renewed card has been activated, the annual fee collection will be
-  halted"* - which is why it stands apart from the status rule. Whether it
-  should also follow the schedule regardless needs a rule; it is one line of
-  code either way.
 - **Scenario horizon.** "Run whole scenario" stops at the run-to date, which
   defaults to the last date in the reference sheet. Without it the engine would
   keep charging anniversaries indefinitely.

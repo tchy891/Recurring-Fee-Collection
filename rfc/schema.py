@@ -40,6 +40,22 @@ BLOCK_REASON = "Block/Suspension Reason"
 CREDIT_LIMIT = "Total Credit Limit"
 OUTSTANDING = "Purchase Outstanding"
 
+# The day the card holder first switched a card on for this account. Activation
+# Date belongs to the plastic in the holder's hand and moves with every
+# replacement; this one never moves. It is what a product that reckons its fee
+# from the first activation counts from, and what tells a replacement apart
+# from a card that has never been activated at all.
+FIRST_ACTIVATION = "First Activation Date"
+
+# A card the card holder asked to be done with. Three facts are recorded on the
+# card when it is cancelled - the day, why, and how the request came in - and
+# they stay on it: a cancelled card is the end of that card, and nothing is
+# charged on it again. The card *account* may well still be live; this is the
+# plastic and the fee that runs with it.
+CANCELLED_ON = "Cancellation Date"
+CANCEL_REASON = "Cancellation Reason"
+CANCEL_CHANNEL = "Cancellation Request Channel"
+
 # REPLACEMENT carries the creation / personalisation date of a new plastic, so
 # the scheduler knows when a replacement fee falls due. The anniversary date
 # never moves when a card is replaced.
@@ -47,7 +63,8 @@ SCHEDULE_COLUMNS = [
     CARD_HOLDER, PRODUCT, CARD_STATUS, FEE_TYPE, TRIGGER, ANNIVERSARY, EXPIRY,
     ACTIVATION, BILLING_DAY, NEXT_DUE, LAST_DUE, LAST_CHARGED, TODAY, COVER_1,
     REPLACEMENT, UPGRADE_FROM, UPGRADE_DATE, BLOCK_REASON,
-    CREDIT_LIMIT, OUTSTANDING,
+    CREDIT_LIMIT, OUTSTANDING, FIRST_ACTIVATION,
+    CANCELLED_ON, CANCEL_REASON, CANCEL_CHANNEL,
 ]
 
 # --- Card Holder Fee Deduction: the schedule columns plus the outcome --------
@@ -89,6 +106,10 @@ SHORT_LABELS = {
     CREDIT_LIMIT: "Credit Limit",
     OUTSTANDING: "Outstanding",
     AVAILABLE: "Available Limit",
+    FIRST_ACTIVATION: "First Activation",
+    CANCELLED_ON: "Cancelled On",
+    CANCEL_REASON: "Cancel Reason",
+    CANCEL_CHANNEL: "Request Channel",
 }
 
 
@@ -97,7 +118,8 @@ SHORT_LABELS = {
 # COVER_1 is deliberately absent: it holds a span, not a date, and keeps the
 # wording the sheet gives it.
 DATE_COLUMNS = (ANNIVERSARY, EXPIRY, ACTIVATION, NEXT_DUE, LAST_DUE,
-                LAST_CHARGED, TODAY, REPLACEMENT, UPGRADE_DATE)
+                LAST_CHARGED, TODAY, REPLACEMENT, UPGRADE_DATE, FIRST_ACTIVATION,
+                CANCELLED_ON)
 
 
 # The deduction table is a record of one charge, not the card's current state,
@@ -177,6 +199,15 @@ _ALIASES = {
     "current due date/ simulate today": TODAY,
     "current due date/simulate today": TODAY,
     "simulate today": TODAY,
+    "first activation date": FIRST_ACTIVATION,
+    "first activation": FIRST_ACTIVATION,
+    "first ever activation date": FIRST_ACTIVATION,
+    "original activation date": FIRST_ACTIVATION,
+    "cancellation date": CANCELLED_ON,
+    "cancelled on": CANCELLED_ON,
+    "cancellation reason": CANCEL_REASON,
+    "cancellation request channel": CANCEL_CHANNEL,
+    "request channel": CANCEL_CHANNEL,
 }
 
 

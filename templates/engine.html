@@ -16,10 +16,15 @@
       <div class="metric"><div class="label">Fee basis</div>
         <div class="value" style="font-size:15px">
           {% if cfg.use_catalogue %}Per-product profiles{% else %}Single configuration{% endif %}</div></div>
-      <div class="metric metric--wide"><div class="label">Products &middot; VAT treatment</div>
+      <div class="metric metric--wide"><div class="label">Products &middot; VAT &middot; fee rules</div>
         <div class="value prodvats">
-          {% for name, vat in products %}
-            <span class="prodvat"><b>{{ name }}</b><span class="pill note">{{ vat }}</span></span>
+          {% for name, vat, rules in products %}
+            <span class="prodvat tip tip--wide" tabindex="0"
+                  data-tip="{{ name }} counts its annual fee from the {{ rules.start_label|lower }} and collects {{ rules.pending_label|lower }}.&#10;Where the fee starts decides which years are chargeable at all; the collection policy decides what is taken once more than one year has gone by. Both are set per product on Configuration."
+              ><b>{{ name }}</b><span class="pill note">{{ vat }}</span><span
+                class="pill {% if rules.from_activation or rules.upcoming_only %}ok{% else %}skip{% endif %}"
+                >{{ "activation" if rules.from_activation else "issuance" }} &middot;
+                {{ "upcoming only" if rules.upcoming_only else "all pending" }}</span></span>
           {% else %}&mdash;{% endfor %}</div></div>
     </div>
     <p class="page-sub" style="margin:0;max-width:none">

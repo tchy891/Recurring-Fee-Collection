@@ -32,6 +32,11 @@ CALC_KEY = "_calc"
 # words on its record and charge a plastic fee nobody asked for.
 LOST_MARKS = ("lost", "stolen")
 ACTIVE_STATUS = "Active"
+# The card holder asked to be done with the card. Unlike every other state a
+# card can be in, this one is the end of it: no annual fee is charged on it
+# again, and no cancellation fee is charged for the asking either. The card
+# account may still be live - this is the card, and the fee that runs with it.
+CANCELLED_MARKS = ("cancel", "closed by card holder", "closed by cardholder")
 # A plastic that has been issued but is not yet in use. It is the state a
 # replacement card is born in: the plastic fee is owed the day it is made, the
 # annual fee is not owed at all until the holder activates it.
@@ -42,6 +47,23 @@ def is_lost_marked(status) -> bool:
     """Is this card suspended because it was reported lost or stolen?"""
     text = str(status or "").lower()
     return any(mark in text for mark in LOST_MARKS)
+
+
+def is_cancelled(row_or_status) -> bool:
+    """Has this card been cancelled at the card holder's request?
+
+    Either the status says so, or the card carries a cancellation date - the
+    CMS records the day, the reason and the channel it came in on, and any of
+    them standing means the card is done.
+    """
+    if isinstance(row_or_status, dict):
+        status = str(row_or_status.get(S.CARD_STATUS, "") or "")
+        if str(row_or_status.get(S.CANCELLED_ON, "") or "").strip():
+            return True
+    else:
+        status = str(row_or_status or "")
+    text = status.strip().lower()
+    return any(mark in text for mark in CANCELLED_MARKS)
 
 
 def is_inactive(status) -> bool:
@@ -101,9 +123,10 @@ def status_halts_fee(row: dict, config: EngineConfig) -> bool:
 
     Only where the bank says so. The one state nothing can charge is a card
     that has never been activated: the first annual fee is triggered by the
-    activation itself.
+    activation itself. An inactive plastic on an account that was switched on
+    long ago is not that - the schedule runs on while it is in the post.
     """
-    if is_inactive(row.get(S.CARD_STATUS)):
+    if is_inactive(row.get(S.CARD_STATUS)) and not ever_activated(row):
         return True
     return bool(config.aging.status_stops_fee)
 
@@ -114,6 +137,36 @@ def charged_while_off(row: dict, config: EngineConfig) -> bool:
     if not status or status.lower() == ACTIVE_STATUS.lower():
         return False
     return not status_halts_fee(row, config)
+
+
+def first_activation(row: dict) -> date | None:
+    """The day a card was first switched on for this account, where it is known."""
+    return parse_date(row.get(S.FIRST_ACTIVATION))
+
+
+def ever_activated(row: dict, on: date | None = None) -> bool:
+    """Has the card holder ever switched a card on for this account?
+
+    The answer decides two things: whether the annual fee may be charged at all
+    (nothing is charged before a first activation), and whether a replacement
+    plastic still in the post holds the fee up (it does not - the schedule runs
+    on, because the card holder relationship was switched on long ago).
+
+    Where the sheet states a First Activation Date, that is the answer. Where it
+    does not, a card that has already *paid* an annual fee was plainly in use,
+    and an activation date that has already passed says the same.
+
+    A last due date is not evidence of any of it: a sheet may carry the cycle a
+    card would have been on while it sat unactivated, and a fee that was never
+    charged is not a fee that was paid.
+    """
+    first = first_activation(row)
+    if first is not None and (on is None or first <= on):
+        return True
+    if parse_date(row.get(S.LAST_CHARGED)):
+        return True
+    activation = parse_date(row.get(S.ACTIVATION))
+    return activation is not None and on is not None and activation <= on
 
 
 def reinstates_on_activation(row: dict, processing_date: date) -> bool:
@@ -330,6 +383,7 @@ def credit_story(credit: dict, what: str = "annual fee") -> str:
 
 class Decision(str, Enum):
     FIRST_FEE = "First fee on activation"
+    CANCELLED = "Card cancelled"
     DUE = "Due"
     NOT_DUE = "Not due yet"
     NOT_ACTIVATED = "Card not activated"
@@ -347,6 +401,10 @@ class Evaluation:
     # Every due date this charge settles, earliest first. One for an ordinary
     # cycle; more when a card was off and the years fell due behind it.
     cycles: list = field(default_factory=list)
+    # Years that fell due and are not being collected, because the product
+    # collects the upcoming year alone.
+    dropped: int = 0
+    policy_note: str = ""
 
     @property
     def chargeable(self) -> bool:
@@ -381,6 +439,41 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
         return Evaluation(Decision.INVALID, reason="No anniversary date on the record.")
 
     status = str(row.get(S.CARD_STATUS, "")).strip()
+
+    # A cancelled card is finished. Nothing more is charged on it - not the
+    # annual fee, and not a fee for the cancelling - and its due date stands
+    # where it stopped.
+    if is_cancelled(row):
+        when = parse_date(row.get(S.CANCELLED_ON))
+        why = str(row.get(S.CANCEL_REASON, "") or "").strip()
+        how = str(row.get(S.CANCEL_CHANNEL, "") or "").strip()
+        told = ((" Cancelled " + format_date(when) + ".") if when else "")
+        told += ((" Reason: " + why + ".") if why else "")
+        told += ((" Requested through " + how + ".") if how else "")
+        return Evaluation(
+            Decision.CANCELLED,
+            reason="The card holder asked for this card to be discontinued, so it is "
+                   "cancelled." + told + " No annual fee is charged on a cancelled card "
+                   "and no cancellation fee is charged for the asking; the next due date "
+                   "stands where it stopped. The card account itself is a separate "
+                   "matter and may still be live.")
+
+    # No activation, no fee - whatever else the row says. A card holder's
+    # non-transactional fees, the annual fee among them, cannot be charged
+    # before activation, so a card with no activation date on it at all owes
+    # nothing and its schedule does not move. This stands ahead of every other
+    # rule because no other rule can override a regulation.
+    if activation is None and not ever_activated(row, processing_date):
+        off = (" The card is " + status + "." if status
+               and status.lower() != ACTIVE_STATUS.lower() else "")
+        return Evaluation(
+            Decision.NOT_ACTIVATED,
+            reason="No card has ever been activated on this account: the row carries no "
+                   "activation date and no first activation date." + off
+                   + " A card holder's non-transactional fees, the annual fee among "
+                     "them, cannot be charged before activation, so there is no fee to "
+                     "take and no schedule to move.")
+
     if config.aging.stop_on_status_enabled and status in config.aging.stop_statuses:
         return Evaluation(
             Decision.STOPPED,
@@ -399,12 +492,6 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
         # month comes round, because none of those ends the card holder
         # relationship the fee is charged on. Two things still stop it: a card
         # that was never activated, and the bank's own rule.
-        if is_inactive(status):
-            return Evaluation(
-                Decision.HALTED,
-                reason="The card is " + status + ": the plastic has been issued and the "
-                       "card holder has not activated it, and the first annual fee is "
-                       "triggered by that activation. The next due date does not move.")
         if config.aging.status_stops_fee:
             why = (" on a temporary block (" + block_reason(row) + ")"
                    if is_temporarily_blocked(row) else ", not in force")
@@ -417,9 +504,19 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
 
     if next_due is None:
         # No schedule yet, so the first annual fee is triggered by card activation.
-        if activation is None:
-            return Evaluation(Decision.INVALID,
-                              reason="No activation date and no next due date.")
+        # A card with no activation date at all has been issued and never switched
+        # on: that is a state of its own, not a broken row. Nothing is charged on
+        # it - a card's non-transactional fees, the annual fee among them, cannot
+        # be charged before activation - and nothing ever will be until the holder
+        # activates it, however many anniversaries go by and whatever becomes of
+        # the plastic in the meantime.
+        if activation is None:                  # caught above; kept for safety
+            return Evaluation(
+                Decision.NOT_ACTIVATED,
+                reason="The card has been issued and never activated: it carries no "
+                       "activation date, so there is no first annual fee to charge and "
+                       "no schedule to move. A card holder's non-transactional fees, the "
+                       "annual fee among them, cannot be charged before activation.")
         if activation > processing_date:
             return Evaluation(
                 Decision.NOT_ACTIVATED,
@@ -443,13 +540,20 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
     # already a customer and the card is in force, so the new product is billed
     # on the billing cycle day of its new anniversary, whatever day the new
     # plastic reaches the holder's hand.
+    # A card holder who has never switched a card on owes nothing until they
+    # do. One who has is a different matter: the replacement or renewed plastic
+    # on its way to them does not hold the annual fee up, because the fee is on
+    # the relationship and the anniversary it has always run on, not on the
+    # piece of plastic in the post.
     if (activation is not None and activation > processing_date
-            and not upgrade_pending(row)):
+            and not upgrade_pending(row)
+            and not ever_activated(row, processing_date)):
         return Evaluation(
             Decision.HALTED,
-            reason="Next due date " + format_date(next_due) + " has arrived, but the card "
-                   "activates on " + format_date(activation) + ". Annual fee collection is "
-                   "halted until the renewed card is activated.")
+            reason="Next due date " + format_date(next_due) + " has arrived, but no card "
+                   "has ever been activated on this account; the one issued activates on "
+                   + format_date(activation) + ". The first annual fee is triggered by "
+                   "that first activation, so collection waits for it.")
 
     # Every year that fell due on or before today, not just the first. A card
     # that was off for three anniversaries owes three annual fees, and they are
@@ -463,12 +567,31 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
     if len(cycles) == 1:
         return Evaluation(Decision.DUE, next_due, cycles=cycles,
                           reason="Next due date " + format_date(next_due) + " has arrived.")
+
+    # More than one year has gone by, so the product's own rule decides what is
+    # collected: every pending year, or the current one alone.
+    rules = config.rules_for(row.get(S.PRODUCT))
+    if rules.upcoming_only:
+        dropped = len(cycles) - 1
+        kept = cycles[-1:]
+        note = ("This product collects the upcoming/current year alone, so the "
+                + str(dropped) + " year(s) that fell due while the card was dormant ("
+                + ", ".join(format_date(c) for c in cycles[:-1])
+                + ") are not added to this collection. The schedule moves past them.")
+        return Evaluation(
+            Decision.DUE, kept[0], cycles=kept, dropped=dropped, policy_note=note,
+            reason="Next due date " + format_date(next_due) + " has arrived, and "
+                   + str(dropped) + " further year(s) fell due behind it. "
+                   + rules.pending_label + ": only "
+                   + format_date(kept[0]) + " is collected.")
+
     return Evaluation(
         Decision.DUE, next_due, cycles=cycles,
         reason="Next due date " + format_date(next_due) + " has arrived, and "
                + str(len(cycles) - 1) + " further year(s) fell due behind it ("
                + ", ".join(format_date(c) for c in cycles[1:]) + "). "
-               + str(len(cycles)) + " missed years are collected together.")
+               + rules.pending_label + ": " + str(len(cycles))
+               + " missed years are collected together.")
 
 
 def _remark(evaluation: Evaluation, row: dict, config: EngineConfig,
@@ -517,7 +640,15 @@ def _base_remark(evaluation: Evaluation, row: dict, config: EngineConfig,
             line += upgrade["reason"]
         return line
     if evaluation.decision is Decision.FIRST_FEE:
-        return "On Card Activation Date"
+        line = "On Card Activation Date"
+        rules = config.rules_for(row.get(S.PRODUCT))
+        if rules.from_activation or rules.upcoming_only:
+            line += (". " + rules.start_label + ", " + rules.pending_label.lower()
+                     + ": the dormant years before it are not collected.")
+        return line
+    if evaluation.dropped:
+        return ("{0} dormant year(s) not collected - this product collects the "
+                "upcoming/current year alone".format(evaluation.dropped))
     if len(evaluation.cycles) > 1:
         return "{0} missed year(s) collected together on reactivation".format(
             len(evaluation.cycles))
@@ -579,6 +710,11 @@ def process(row: dict, processing_date: date, config: EngineConfig,
                 "as configured. Switch \u201ca card\u2019s status holds its annual "
                 "fee\u201d on in Configuration to halt it instead."))
 
+    rules = config.rules_for(product)
+    if evaluation.policy_note:
+        trail.append(("Check pending or current year " + DASH + " "
+                      + rules.pending_label, evaluation.policy_note))
+
     upgrade = upgrade_reversal(row, config, charge_date, paid_reference)
     force = max_waiver_year(config, product) if upgrade_pending(row) else None
     if upgrade:
@@ -596,11 +732,19 @@ def process(row: dict, processing_date: date, config: EngineConfig,
         # The Annual Fee Business Flow: compare the activation date with the
         # card's first anniversary, then bill the cycles that answer to.
         plan = activation_mod.plan(anniversary, charge_date, billing_day,
-                                   max_waiver_year(config, product))
+                                   max_waiver_year(config, product), rules)
         trail.append((
             "Card Activation Date " + DASH + " Card First Anniversary Date",
             "First anniversary " + format_date(plan.first_anniversary) + " " + DASH + " "
             + plan.branch + "."))
+        if plan.over_a_year:
+            trail.append((
+                "Check pending or current year Fee / Charge Configuration",
+                "This product counts from the " + rules.start_label.lower()
+                + " and collects " + rules.collects_phrase + ". "
+                + (plan.reason if plan.reason else
+                   "Every year that elapsed before the activation is collected with the "
+                   "year ahead.")))
 
         parts = [calculate(config, anniversary, charge_date, product,
                            force if force is not None else c.card_year)
@@ -790,6 +934,13 @@ def process(row: dict, processing_date: date, config: EngineConfig,
     updated[S.COVER_1] = format_range(
         coverage_upcoming(new_next_due, anniversary.month, billing_day))
 
+    if evaluation.decision is Decision.FIRST_FEE and not updated.get(S.FIRST_ACTIVATION):
+        # The first annual fee is triggered by the first activation, so this is
+        # the day the account was switched on. It is written once and never
+        # moved again: a replacement activation is the plastic's, not the
+        # account's.
+        updated[S.FIRST_ACTIVATION] = format_date(charge_date)
+
     if upgrade:
         # The move is settled: the refund has been paid, so the row stops
         # carrying the old product and the day the move was asked for.
@@ -841,7 +992,36 @@ def process_replacement(row: dict, processing_date: date, config: EngineConfig,
     created = parse_date(row.get(S.REPLACEMENT))
     if created is None:
         return None
+    if is_cancelled(row):
+        return None          # nothing is charged on a cancelled card
     activated = parse_date(row.get(S.ACTIVATION))
+
+    # A card holder who has never activated a card on this account owes nothing
+    # at all, the plastic card fee included: a card's non-transactional fees
+    # cannot be charged before activation, and an issuance fee is one of them.
+    # The card replaced after a loss is a different thing - that holder has
+    # activated a card, and the row carries the date to say so - so the bank
+    # still charges for the plastic it issues there.
+    if activated is None:
+        return ProcessResult(
+            Evaluation(Decision.NOT_ACTIVATED, created,
+                       reason="A new plastic was created on " + format_date(created)
+                              + ", but this card has never been activated - the row "
+                                "carries no activation date at all. A card's "
+                                "non-transactional fees cannot be charged before "
+                                "activation, so the plastic card fee waits with the "
+                                "annual fee until the card holder switches a card on."),
+            None, None, None,
+            [("Filter data from CMS",
+              "New plastic created " + format_date(created)
+              + "; the card has never been activated."),
+             ("Replacement / plastic card fee " + DASH + " not charged",
+              "Nothing is charged on a card that has never been activated, the plastic "
+              "card fee included. It falls due at end of day on the activation date, "
+              "whenever that comes."),
+             ("Proceed to next record", "")],
+            [])
+
     # An activation date older than the plastic belongs to the card it replaced.
     on_activation = activated is not None and activated >= created
     due = activated if on_activation else created

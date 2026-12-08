@@ -77,6 +77,32 @@
           {% endfor %}
         </div>
 
+        <h4>Annual fee calculation and collection</h4>
+        <p class="hint" style="margin-top:0">Two rules, each on its own. They decide
+          where a card&rsquo;s annual fee starts counting, and what is collected when
+          more than one year has gone by. With per-product pricing on, each product
+          states its own pair below and these are not read.</p>
+        <div class="row">
+          <div class="field">
+            <label for="fee_start" data-tip="Where the annual fee starts counting.&#10;Card issuance date: the fee accrues from the anniversary the card was issued on, whether or not the card was ever switched on.&#10;First activation date: nothing is chargeable for the years before the card holder first activated a card on this account.">Fee calculation starts from</label>
+            <select id="fee_start" name="fee_start">
+              {% for key, label in fee_starts.items() %}
+                <option value="{{ key }}"
+                  {% if cfg.product.fee_start == key %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="pending_policy" data-tip="What is collected once more than a year has gone by, whether the card was dormant before its first activation or fell behind afterwards.&#10;Include all pending/missed years: every unpaid year from the start point, together with the year ahead.&#10;Upcoming/current year only: the current year alone; the dormant years are not added to the collection, and the schedule moves past them.">Pending fee collection policy</label>
+            <select id="pending_policy" name="pending_policy">
+              {% for key, label in pendings.items() %}
+                <option value="{{ key }}"
+                  {% if cfg.product.pending_policy == key %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
         <h4>Aging System</h4>
         <div class="check">
           <input type="checkbox" id="aging_enabled" name="aging_enabled"
@@ -176,6 +202,25 @@
                 <option value="inclusive"
                   {% if pr.vat_mode == "inclusive" %}selected{% endif %}>
                   Inclusive &mdash; the fee already contains VAT</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="p_{{ name }}_start" data-tip="Where this product&rsquo;s annual fee starts counting. Card issuance date: it accrues from the anniversary the card was issued on, activated or not. First activation date: the years before the card holder first switched a card on are never chargeable.">Fee starts from</label>
+              <select id="p_{{ name }}_start" name="p_{{ name }}_start">
+                {% for key, label in fee_starts.items() %}
+                  <option value="{{ key }}"
+                    {% if pr.fee_start == key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="p_{{ name }}_pending" data-tip="What this product collects when more than one year has gone by: every pending year together with the year ahead, or the upcoming/current year alone with the dormant years left uncollected.">Pending fee collection</label>
+              <select id="p_{{ name }}_pending" name="p_{{ name }}_pending">
+                {% for key, label in pendings.items() %}
+                  <option value="{{ key }}"
+                    {% if pr.pending_policy == key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
               </select>
             </div>
 

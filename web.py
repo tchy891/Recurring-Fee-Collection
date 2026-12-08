@@ -26,7 +26,7 @@ from rfc.calculator import calculate, max_waiver_year         # noqa: E402
 from rfc import config as config_mod                          # noqa: E402
 from rfc.config import default_config                         # noqa: E402
 from rfc.dateutils import (add_years, billing_on_or_after,  # noqa: E402
-                          coverage_upcoming, expiry_for, format_date,
+                          clamp_day, coverage_upcoming, expiry_for, format_date,
                           format_range, parse_date)
 from rfc import engine as engine_mod                          # noqa: E402
 from rfc.engine import run_batch                              # noqa: E402
@@ -373,8 +373,14 @@ def _total_refunded(store) -> float:
 # The card states the CMS can put a card in. The sheet holds free text, so this
 # is the list the form offers, not a rule the engine enforces - a status that
 # arrives in a file and is not listed here is still shown and still honoured.
-CARD_STATUSES = ("Active", "Inactive", "Suspended", "Suspended / Lost marked",
-                 "Terminated", "Blocked", "Closed")
+CARD_STATUSES = ("Active", "Inactive", "Dormant", "Suspended",
+                 "Suspended / Lost marked", "Cancelled", "Terminated", "Blocked",
+                 "Closed")
+
+# How a card holder's request to be done with the card reached the bank. Free
+# text either way - this is the list the form offers, not a rule.
+CANCEL_CHANNELS = ("Customer Care call", "Branch visit", "Internet banking",
+                   "Mobile app", "Email", "Written request")
 
 
 def _validity_for(cfg, product) -> int:
@@ -834,6 +840,52 @@ def schedule_page():
                   "in order - March 15, 2025, then March 5, 2026, then March 5, 2027, "
                   "where the credit line is fully drawn and the fee is force-posted.",
                   "ok")
+        elif action == "samplelostdormant":
+            data["store"] = store_mod.DataStore.from_lost_dormant_sample()
+            data.pop("focus_date", None)
+            data["notes_open"] = True
+            data["config"].use_catalogue = False
+            data["config"].product.waiver_enabled = False
+            flash("Lost and dormant cards loaded: C001 activated the card and lost it "
+                  "two days later without telling the bank, C002 activated it and then "
+                  "stopped using it until the status went Dormant. Run April 12, 2025 "
+                  "and then March 5, 2026 - the annual fee is deducted on the "
+                  "configured schedule both times, whatever the card's status says. "
+                  "Dormancy is a CASA state the CBS manages, not really a credit card "
+                  "one; the engine simply treats it like any other status.", "ok")
+        elif action == "samplepolicy":
+            data["store"] = store_mod.DataStore.from_policy_sample()
+            data.pop("focus_date", None)
+            data["notes_open"] = True
+            cfg.use_catalogue = True
+            cfg.product.waiver_enabled = False
+            # The two worked examples, set on the products themselves: nothing
+            # here is hardcoded, and either combination can go on any product.
+            cfg.catalogue["Platinum"].fee_start = config_mod.FEE_START_ISSUANCE
+            cfg.catalogue["Platinum"].pending_policy = config_mod.PENDING_ALL
+            cfg.catalogue["Platinum"].waiver_enabled = False
+            cfg.catalogue["Gold"].fee_start = config_mod.FEE_START_ACTIVATION
+            cfg.catalogue["Gold"].pending_policy = config_mod.PENDING_UPCOMING
+            cfg.catalogue["Gold"].waiver_enabled = False
+            flash("Fee start and pending policy loaded, with the two worked examples "
+                  "set on the products: Platinum counts from the card issuance date and "
+                  "collects every pending year (Product B), Gold counts from the first "
+                  "activation date and collects the upcoming year alone (Product A). "
+                  "Run March 20, 2028 - C001 pays four years at once, C002 pays one, and "
+                  "C003 shows that a replacement in the post holds nothing up. Change "
+                  "either setting on Configuration and run it again.", "ok")
+        elif action == "samplenever":
+            data["store"] = store_mod.DataStore.from_never_sample()
+            data.pop("focus_date", None)
+            data["notes_open"] = True
+            data["config"].use_catalogue = False
+            data["config"].product.waiver_enabled = False
+            flash("Card holder gets the card and never activates it: one card holder, "
+                  "six snapshots, and nothing is ever charged. A card's "
+                  "non-transactional fees, the annual fee among them, cannot be charged "
+                  "before activation - so no anniversary collects, the plastic expires "
+                  "unused, and the renewed card on the same PAN keeps the March 1, 2025 "
+                  "anniversary. Run any date you like: the engine takes nothing.", "ok")
         elif action == "samplemixed":
             data["store"] = store_mod.DataStore.from_mixed_sample()
             data.pop("focus_date", None)
@@ -935,6 +987,14 @@ def schedule_page():
                 # travels on the row and is cleared the moment it comes back.
                 was_blocked = engine_mod.block_reason(target)
                 reason = (request.form.get("block_reason") or "").strip()
+                # A card holder who asks to be done with the card: the day, the
+                # reason and the channel are recorded on the card, and nothing
+                # is ever charged on it again - no annual fee, and no fee for
+                # the cancelling.
+                cancelling = engine_mod.is_cancelled(now)
+                cancel_on = parse_date(request.form.get("cancelled_on"))
+                cancel_why = (request.form.get("cancel_reason") or "").strip()
+                cancel_how = (request.form.get("cancel_channel") or "").strip()
                 if reason == "pin":
                     reason = engine_mod.pin_block_reason(cfg.aging.pin_retry_limit)
                 elif reason == "other":
@@ -944,6 +1004,16 @@ def schedule_page():
                     changes[S.BLOCK_REASON] = reason
                 elif not goes_off:
                     changes[S.BLOCK_REASON] = ""
+                if cancelling:
+                    changes[S.CANCELLED_ON] = format_date(cancel_on or date.today())
+                    changes[S.CANCEL_REASON] = (
+                        cancel_why or "Closed by card holder")
+                    changes[S.CANCEL_CHANNEL] = cancel_how or "Customer Care call"
+                elif now.lower() == engine_mod.ACTIVE_STATUS.lower():
+                    # brought back to life: the cancellation is undone with it
+                    changes[S.CANCELLED_ON] = ""
+                    changes[S.CANCEL_REASON] = ""
+                    changes[S.CANCEL_CHANNEL] = ""
                 # Reinstating a card is the moment the holder activated it, so
                 # an activation date given with it is part of the same event.
                 if (now.lower() == engine_mod.ACTIVE_STATUS.lower() and activated
@@ -960,7 +1030,15 @@ def schedule_page():
                     if changes.get(S.ACTIVATION):
                         data["focus_date"] = activated
                     tail = ""
-                    if now.lower() == engine_mod.ACTIVE_STATUS.lower():
+                    if cancelling:
+                        tail = (" Cancelled on " + changes[S.CANCELLED_ON] + ". Reason: "
+                                + changes[S.CANCEL_REASON] + ". Requested through "
+                                + changes[S.CANCEL_CHANNEL] + ". No annual fee is "
+                                "charged on it again and no cancellation fee is charged "
+                                "for the asking; the next due date stands where it "
+                                "stopped. The card account itself may still be live. "
+                                "Notify the card holder that the card is closed.")
+                    elif now.lower() == engine_mod.ACTIVE_STATUS.lower():
                         lifted = (" The temporary block is lifted (" + was_blocked
                                   + "), so the reason is cleared off the row."
                                   if was_blocked else "")
@@ -993,6 +1071,48 @@ def schedule_page():
                                 "rule. A plastic card fee is charged either way.")
                     flash("Card status updated for " + holder + ": " + (was or "none") +
                           " → " + now + "." + note + tail, "ok")
+        elif action == "billing":
+            # The card holder asks for a different billing cycle day. It is the
+            # day of the anniversary month the fee falls on; the anniversary
+            # itself, and everything counted from it, is untouched.
+            try:
+                index = int(request.form.get("row", "0"))
+            except ValueError:
+                index = -1
+            try:
+                day = int(float(request.form.get("billing_day", "")))
+            except (TypeError, ValueError):
+                day = 0
+            target = store.schedule[index] if 0 <= index < len(store.schedule) else None
+            if target is None or not 1 <= day <= 31:
+                flash("Choose a card and a billing cycle day between 1 and 31.", "error")
+            elif day == engine_mod._billing_day(target):
+                flash(str(target.get(S.CARD_HOLDER, "")) + " already bills on day "
+                      + str(day) + ". Nothing changed.", "warn")
+            else:
+                holder = str(target.get(S.CARD_HOLDER, ""))
+                was = engine_mod._billing_day(target)
+                anniversary = parse_date(target.get(S.ANNIVERSARY))
+                changes = {S.BILLING_DAY: str(day)}
+                moved = ""
+                due = parse_date(target.get(S.NEXT_DUE))
+                if due is not None:
+                    new_due = clamp_day(due.year, due.month, day)
+                    changes[S.NEXT_DUE] = format_date(new_due)
+                    if anniversary is not None:
+                        changes[S.COVER_1] = format_range(
+                            coverage_upcoming(new_due, anniversary.month, day))
+                    moved = (" The fee already due on " + format_date(due)
+                             + " moves to " + format_date(new_due) + ".")
+                store.record_card_event(
+                    index, changes,
+                    "{0}: billing cycle day {1} → {2}, at the card holder's request.{3}"
+                    .format(holder, was, day, moved))
+                flash("Billing cycle day changed for " + holder + ": " + str(was)
+                      + " → " + str(day) + "." + moved + " The anniversary stays "
+                      + (format_date(anniversary) if anniversary else "where it is")
+                      + ": a billing cycle day says which day of the anniversary month "
+                        "the fee falls on, and nothing else.", "ok")
         elif action == "upgrade":
             # The CMS event behind a product upgrade or downgrade: the card
             # holder moves to a different product, so the card is re-issued
@@ -1153,6 +1273,9 @@ def schedule_page():
                                           engine_mod.BLOCK_SUSPECTED_FRAUD],
                            pin_reason=engine_mod.pin_block_reason(cfg.aging.pin_retry_limit),
                            block_statuses=list(engine_mod.BLOCK_STATUSES),
+                           cancel_channels=list(CANCEL_CHANNELS),
+                           cancelled_statuses=[c for c in CARD_STATUSES
+                                               if engine_mod.is_cancelled(c)],
                            upgrade_from_col=S.UPGRADE_FROM,
                            upgrade_date_col=S.UPGRADE_DATE,
                            holder_col=S.CARD_HOLDER,
@@ -1395,7 +1518,8 @@ def engine_page():
                            will_charge=len(to_charge),
                            will_skip=len(rows) - len(to_charge),
                            run_total=run_total,
-                           products=[(name, _vat_words(cfg, name)) for name in
+                           products=[(name, _vat_words(cfg, name), cfg.rules_for(name))
+                                     for name in
                                      sorted({r.get(S.PRODUCT, "") for r in store.schedule
                                              if r.get(S.PRODUCT)})])
 
@@ -1443,6 +1567,10 @@ def config_page():
         cfg.product.product = (form.get("product") or cfg.product.product).strip()
         cfg.product.card_validity_years = int(number("validity", cfg.product.card_validity_years))
         cfg.product.waiver_enabled = form.get("waiver_enabled") == "on"
+        cfg.product.fee_start = config_mod.clean_start(form.get("fee_start"),
+                                                       cfg.product.fee_start)
+        cfg.product.pending_policy = config_mod.clean_pending(
+            form.get("pending_policy"), cfg.product.pending_policy)
         for year in list(cfg.product.waiver_schedule):
             cfg.product.waiver_schedule[year] = int(number(f"waiver_{year}",
                                                            cfg.product.waiver_schedule[year]))
@@ -1463,6 +1591,10 @@ def config_page():
             mode = form.get(f"p_{key}_mode", profile.vat_mode)
             profile.vat_mode = mode if mode in ("exclusive", "inclusive") else profile.vat_mode
             profile.waiver_enabled = form.get(f"p_{key}_waiver") == "on"
+            profile.fee_start = config_mod.clean_start(form.get(f"p_{key}_start"),
+                                                       profile.fee_start)
+            profile.pending_policy = config_mod.clean_pending(
+                form.get(f"p_{key}_pending"), profile.pending_policy)
             for year in (1, 2, 3, 4):
                 share = int(number(f"p_{key}_y{year}", profile.waiver_schedule.get(year, 100)))
                 profile.waiver_schedule[year] = max(0, min(100, share))
@@ -1474,6 +1606,9 @@ def config_page():
     return render_template("config.html", cfg=cfg, sample=sample,
                            years=sorted(cfg.product.waiver_schedule),
                            catalogue=cfg.catalogue,
+                           fee_starts=config_mod.FEE_START_LABELS,
+                           pendings=config_mod.PENDING_LABELS,
+                           rules_for=cfg.rules_for,
                            vat_rate_pct=int(round(cfg.fee.vat_rate * 100)))
 
 
