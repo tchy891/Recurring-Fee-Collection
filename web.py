@@ -24,7 +24,7 @@ from rfc import schema as S                                   # noqa: E402
 from rfc import store as store_mod                            # noqa: E402
 from rfc.calculator import calculate, max_waiver_year         # noqa: E402
 from rfc import config as config_mod                          # noqa: E402
-from rfc.config import default_config                         # noqa: E402
+from rfc.config import AGING_GOOD, AGING_STATUSES, default_config  # noqa: E402
 from rfc.dateutils import (add_years, billing_on_or_after,  # noqa: E402
                           clamp_day, coverage_upcoming, expiry_for, format_date,
                           format_range, parse_date)
@@ -215,6 +215,191 @@ def _pending_upgrades(store, cfg=None) -> list:
     return out
 
 
+
+# --- the states the other notes do not cover --------------------------------
+# A card holder reading the schedule should be able to tell, without running
+# anything, what the engine will do with each card and what to press to change
+# it. Product moves, temporary blocks and exhausted credit lines have notes of
+# their own; this covers the rest - a card never switched on, one cancelled at
+# the card holder's request, a plastic card fee waiting on its day, a first
+# annual fee waiting on an activation, and a card that is off and charged all
+# the same.
+STATE_NOTE_LIMIT = 4            # per kind, before the rest are counted off
+
+
+def _preview_charge(store, cfg, index, when):
+    """What the engine would take from one row on one date, without taking it."""
+    if when is None:
+        return None
+    batch = run_batch(store.schedule, when, cfg, True, only_index=index,
+                      deductions=store.deductions)
+    for pos, result in batch.results:
+        record = result.deduction_record
+        if pos == index and record and record.get(S.BANK_FEE):
+            years = len(result.evaluation.cycles) or 1
+            if result.breakdown is not None and result.breakdown.notes:
+                pass
+            return {"amount": record[S.BANK_FEE], "years": years}
+    return None
+
+
+def _state_notes(store, cfg) -> list:
+    """Every card whose state the other notes do not explain, in plain words."""
+    if cfg is None:
+        return []
+    out, seen = [], {}
+    charged = engine_mod.charged_replacements(store.deductions)
+
+    def add(kind, row, line, action="", due=None):
+        seen[kind] = seen.get(kind, 0) + 1
+        if seen[kind] > STATE_NOTE_LIMIT:
+            return
+        out.append({
+            "kind": kind,
+            "holder": str(row.get(S.CARD_HOLDER, "")),
+            "product": str(row.get(S.PRODUCT, "")).strip(),
+            "line": line, "action": action,
+            "due": format_date(due) if due else "",
+            "due_iso": due.isoformat() if due else "",
+        })
+
+    for index, row in enumerate(store.schedule):
+        status = str(row.get(S.CARD_STATUS, "")).strip()
+        activation = parse_date(row.get(S.ACTIVATION))
+        due = parse_date(row.get(S.NEXT_DUE))
+
+        if engine_mod.is_cancelled(row):
+            when = parse_date(row.get(S.CANCELLED_ON))
+            why = str(row.get(S.CANCEL_REASON, "")).strip()
+            how = str(row.get(S.CANCEL_CHANNEL, "")).strip()
+            system = engine_mod.cancelled_by_hard_block(row)
+            # The aging coming good lifts the block, not the cancellation: the
+            # card waits on a replacement plastic, and that is what to do next.
+            waiting = engine_mod.awaits_replacement_plastic(row, cfg)
+            still = bool(engine_mod.hard_blocked_by_aging(row, cfg))
+            if system:
+                todo = ("The aging status is " + AGING_GOOD + " again, so the hard block "
+                        "is lifted: issue the replacement plastic with Record "
+                        "replacement, then activate it. The held annual fee is collected "
+                        "on the billing-cycle day of the month it is activated in - the "
+                        "card does not come back on its own."
+                        if waiting else
+                        ("Nothing is collected while the aging stands here ("
+                         + (engine_mod.aging_phrase(row) or "no aging on the record")
+                         + "). Set the aging status back to " + AGING_GOOD
+                         + " with Update aging, and a replacement plastic card must then "
+                           "be issued." if still else
+                         "Once the aging status is " + AGING_GOOD + " again, issue a "
+                         "replacement with Record replacement and activate it: the held "
+                         "fee is then collected on the billing-cycle day of the month it "
+                         "is activated in."))
+            else:
+                todo = ("Set it back to Active with Update card status only to undo the "
+                        "cancellation.")
+            add("cancelled", row,
+                (("is hard blocked" if system else "was cancelled")
+                 + ((" on " + format_date(when)) if when else "")
+                 + ((". Reason for action: " + why) if why else "")
+                 + (((". Raised by " if system else ". Requested through ") + how)
+                    if how else "")
+                 + ". Nothing is charged while it lasts - no annual fee, and no fee "
+                   "for the blocking. The card account itself may still be live."),
+                todo)
+            continue
+
+        # Aging past what the bank allows, and the run has yet to reach it: the
+        # card is still live, and the next run on or after its due date is what
+        # cancels it.
+        hard = engine_mod.hard_blocked_by_aging(row, cfg)
+        if hard:
+            add("hardblock", row,
+                ("is hard blocked by the aging rule (" + hard + "), so card fee charging "
+                 "stops. On the next run on or after "
+                 + (format_date(due) if due else "its due date")
+                 + " the system cancels the card - primary basic / plastic card code "
+                 + engine_mod.HARD_BLOCK_CODE + " (Cancelled) - and takes nothing: no "
+                   "annual fee, and no fee for the blocking."),
+                "Run the engine on that date to see it recorded, or set the aging status "
+                "back to " + AGING_GOOD + " with Update aging to lift the block before "
+                "it lands.", due)
+            continue
+
+        if not engine_mod.ever_activated(row):
+            if activation is not None:
+                add("awaiting", row,
+                    ("has not been switched on yet: the card activates on "
+                     + format_date(activation) + ", and the first annual fee is "
+                     "triggered by that activation."),
+                    "Nothing is collected before it.", activation)
+            else:
+                add("never", row,
+                    ("has never been activated, so nothing is charged on it: a card "
+                     "holder's non-transactional fees, the annual fee among them, "
+                     "cannot be charged before activation."),
+                    "Activate it with Update card status only \u2192 Active, giving "
+                    "the activation date; the first annual fee is taken that day.")
+            continue
+
+        if due is None and activation is not None:
+            taken = _preview_charge(store, cfg, index, activation)
+            rules = cfg.rules_for(row.get(S.PRODUCT))
+            add("firstfee", row,
+                ("has never been charged: its first annual fee is triggered by the "
+                 "activation on " + format_date(activation)
+                 + ((" - " + cfg.fee.currency + " " + taken["amount"] + ", "
+                     + str(taken["years"]) + " year(s) at once")
+                    if taken and taken["years"] > 1 else
+                    ((" - " + cfg.fee.currency + " " + taken["amount"])
+                     if taken else ""))
+                 + ". This product counts from the " + rules.start_label.lower()
+                 + " and collects " + rules.collects_phrase + "."),
+                "", activation)
+        elif (due and status and status.lower() != "active"
+                and not engine_mod.is_temporarily_blocked(row)):
+            # a temporary block has a note of its own; this is every other way
+            # a card can be off while its fee carries on
+            waiting = (", with a new plastic in the post,"
+                       if engine_mod.is_inactive(status) else ",")
+            add("offbutcharged", row,
+                ("is " + status + waiting + " and the annual fee is still deducted on "
+                 "schedule on " + format_date(due) + ": once a card has been activated "
+                 "the schedule rules, whatever the status says, and the card does not "
+                 "wait to be activated again."),
+                "Switch “a card’s status holds its annual fee” on in "
+                "Configuration to hold it instead.", due)
+
+        created = parse_date(row.get(S.REPLACEMENT))
+        if created and engine_mod.replacement_key(
+                row.get(S.CARD_HOLDER, ""), created) not in charged:
+            plastic_due = (activation if activation and activation >= created
+                           else created)
+            profile = cfg.profile_for(row.get(S.PRODUCT))
+            fee = float(profile.replacement_fee if profile
+                        else cfg.fee.replacement_fee)
+            add("plastic", row,
+                ("has a new plastic created " + format_date(created) + ": the "
+                 + cfg.fee.currency + " {0:,.2f}".format(fee) + " plastic card fee "
+                 "falls due at end of day on " + format_date(plastic_due)
+                 + (" - the activation date, because the holder had it by then."
+                    if plastic_due != created else
+                    ", whether or not the card has been activated.")),
+                "", plastic_due)
+
+    # what the ones past the limit are, so a count still says something
+    MORE = {"cancelled": "cancelled at the card holder's request",
+            "never": "never activated, and charged nothing",
+            "awaiting": "waiting on an activation",
+            "firstfee": "waiting on a first annual fee",
+            "offbutcharged": "off, and charged on schedule all the same",
+            "plastic": "with a plastic card fee waiting on its day"}
+    return out + [{"kind": "more", "holder": "", "product": "", "due": "",
+                   "due_iso": "", "action": "",
+                   "line": "and " + str(count - STATE_NOTE_LIMIT) + " more card(s) "
+                           + MORE.get(kind, "in the same state") + " on this sheet."}
+                  for kind, count in sorted(seen.items())
+                  if count > STATE_NOTE_LIMIT]
+
+
 def _blocked_cards(store, cfg=None) -> list:
     """Every card off on a temporary block, with the case that put it there."""
     out = []
@@ -368,6 +553,70 @@ def _total_refunded(store) -> float:
             continue
         total += _amount(row, S.REFUND)
     return round(total, 2)
+
+
+# --- what each sample sheet actually holds ----------------------------------
+# One row per data set, in the order the buttons appear. The bullets are the
+# scenarios on that sheet, short enough to read on a hover: a reader should be
+# able to tell which sheet carries which business case without loading it.
+DATA_SETS = [
+    {"action": "sample", "key": "workbook",
+     "label": "Load Single Card Holder Data",
+     "title": "One card holder's whole journey - the supplied workbook",
+     "bullets": ["First fee on activation", "Routine annual cycles",
+                 "Damaged card replaced", "Renewal after expiry",
+                 "Product upgrade and downgrade", "Temporary block",
+                 "Credit limit finished"]},
+    {"action": "samplelost", "key": "lost",
+     "label": "Load Card Lost Scenario",
+     "title": "The same card holder, through a reported loss",
+     "bullets": ["Card reported lost, suspended", "Plastic card fee on the new card",
+                 "Back in force on activation", "Product upgrade and downgrade",
+                 "Temporary block", "Credit limit finished"]},
+    {"action": "samplecredit", "key": "credit",
+     "label": "Load Credit Limit Scenario",
+     "title": "One card, one row, one calculation",
+     "bullets": ["Available credit limit nil", "Annual fee force-posted",
+                 "Balance goes over the limit (CR)"]},
+    {"action": "samplehardblock", "key": "hardblock",
+     "label": "Load Hard Block Replacement Scenario",
+     "title": "A missed schedule, a hard block, and the card that replaces it",
+     "bullets": ["TMS declines, retried next morning",
+                 "Aging score 8, Doubtful (D/F) — hard block",
+                 "System cancels it, plastic card code C",
+                 "Aging back to Good, replacement owed",
+                 "Held fee on the billing day, not activation"]},
+    {"action": "samplelostdormant", "key": "lostdormant",
+     "label": "Load Lost and Dormant Scenario",
+     "title": "Two cases on one card, after it was activated",
+     "bullets": ["First fee on activation", "Card lost, never reported",
+                 "Charged on schedule regardless", "Dormant card, fee continues"]},
+    {"action": "samplepolicy", "key": "policy",
+     "label": "Load Fee Start Policy Scenario",
+     "title": "The product-level fee rules, side by side",
+     "bullets": ["Fee from card issuance date", "Fee from first activation date",
+                 "All pending years collected", "Upcoming year only",
+                 "Reissued card does not wait"]},
+    {"action": "samplenever", "key": "never",
+     "label": "Load Never Activated Scenario",
+     "title": "The card is handed over and never switched on",
+     "bullets": ["Never activated, nothing charged", "Expires unused, renewed same PAN",
+                 "Activated years later, billing day changed",
+                 "Cancelled by the card holder", "Lost before it was ever activated",
+                 "Second card charged as the first"]},
+    {"action": "samplemixed", "key": "mixed",
+     "label": "Load Mixed Scenario Data",
+     "title": "Twelve card holders in every state at once",
+     "bullets": ["Five products, own pricing", "Running, lost, terminated",
+                 "Awaiting a first fee", "Temporary blocks",
+                 "Product upgrade and downgrade", "Credit limit finished"]},
+    {"action": "sample12", "key": "multi",
+     "label": "Load Multiple Card Holder Data",
+     "title": "Fifteen card holders, for a full scheduler run",
+     "bullets": ["Five products, own pricing", "First fees on activation",
+                 "Product upgrade and downgrade", "Temporary blocks",
+                 "Credit limit finished"]},
+]
 
 
 # The card states the CMS can put a card in. The sheet holds free text, so this
@@ -793,6 +1042,7 @@ def dashboard_page():
                            upgrades=_pending_upgrades(store, data["config"]),
                            blocked=_blocked_cards(store, data["config"]),
                            over_limit=_over_limit_cards(store, data["config"]),
+                           states=_state_notes(store, data["config"]),
                            currency=data["config"].fee.currency,
                            next_action=format_date(_earliest_actionable(store)))
 
@@ -840,19 +1090,38 @@ def schedule_page():
                   "in order - March 15, 2025, then March 5, 2026, then March 5, 2027, "
                   "where the credit line is fully drawn and the fee is force-posted.",
                   "ok")
+        elif action == "samplehardblock":
+            data["store"] = store_mod.DataStore.from_hard_block_sample()
+            data.pop("focus_date", None)
+            data["notes_open"] = True
+            data["config"].use_catalogue = False
+            data["config"].product.waiver_enabled = False
+            flash("Hard block and replacement loaded, on a card holder of its own. "
+                  "Run March 5, 2027 with Simulate TMS failure ticked and the "
+                  "deduction is declined; run March 6, 2027 without it and the "
+                  "scheduler takes it the next morning. Row 5 then carries aging score 8 "
+                  "and aging status Doubtful (D/F): run March 5, 2029 and the system "
+                  "hard blocks it - the card is Cancelled, primary basic / plastic card "
+                  "code C, the record is written with no amount, and card fee charging "
+                  "stops. Row 6 is that card once the aging is Good again, waiting on a "
+                  "replacement plastic. The replaced card, created May 25, 2029 and "
+                  "activated June 1, 2029, collects the held fee on June 5, 2029: the "
+                  "billing cycle day of that month, not the activation day.", "ok")
         elif action == "samplelostdormant":
             data["store"] = store_mod.DataStore.from_lost_dormant_sample()
             data.pop("focus_date", None)
             data["notes_open"] = True
             data["config"].use_catalogue = False
             data["config"].product.waiver_enabled = False
-            flash("Lost and dormant cards loaded: C001 activated the card and lost it "
-                  "two days later without telling the bank, C002 activated it and then "
-                  "stopped using it until the status went Dormant. Run April 12, 2025 "
-                  "and then March 5, 2026 - the annual fee is deducted on the "
-                  "configured schedule both times, whatever the card's status says. "
-                  "Dormancy is a CASA state the CBS manages, not really a credit card "
-                  "one; the engine simply treats it like any other status.", "ok")
+            flash("Lost and dormant loaded: two cases on one card holder, sharing the "
+                  "same opening. C001 activates on April 12, 2025 and the first fee is "
+                  "taken that day. Case 4 - the card is lost two days later and the "
+                  "loss is never reported, so nothing in CMS changes. Case 5 - no "
+                  "transaction for three months, so the status goes Dormant. Run April "
+                  "12, 2025 and then March 5, 2026: the annual fee is deducted on the "
+                  "configured schedule either way. Dormancy is a CASA state the CBS "
+                  "decides, not a credit card one; the engine reads the status and "
+                  "collects regardless.", "ok")
         elif action == "samplepolicy":
             data["store"] = store_mod.DataStore.from_policy_sample()
             data.pop("focus_date", None)
@@ -1020,8 +1289,23 @@ def schedule_page():
                         and format_date(activated) != str(target.get(S.ACTIVATION, ""))):
                     changes[S.ACTIVATION] = format_date(activated)
                     note = " Activated on " + format_date(activated) + "."
+                # A hard block is the bank's, not the operator's: while the
+                # aging still stands where it does, the card cannot be put back
+                # in force by hand.
+                blocks_return = (now.lower() == engine_mod.ACTIVE_STATUS.lower()
+                                 and engine_mod.is_cancelled(target)
+                                 and engine_mod.cancelled_by_hard_block(target)
+                                 and engine_mod.hard_blocked_by_aging(target, cfg))
                 if now == was:
                     flash(holder + " is already " + was + ". Nothing changed.", "warn")
+                elif blocks_return:
+                    flash(holder + " is hard blocked by the aging rule ("
+                          + engine_mod.hard_blocked_by_aging(target, cfg) + "), so the "
+                          "card cannot be put back in force by hand. Bring the aging "
+                          "status back to " + AGING_GOOD + " with Update aging first; a "
+                          "replacement plastic card must then be issued and activated, "
+                          "and the held annual fee is collected on the billing-cycle day "
+                          "of that month.", "error")
                 else:
                     store.record_card_event(
                         index, changes,
@@ -1071,6 +1355,85 @@ def schedule_page():
                                 "rule. A plastic card fee is charged either way.")
                     flash("Card status updated for " + holder + ": " + (was or "none") +
                           " → " + now + "." + note + tail, "ok")
+        elif action == "aging":
+            # What the collections side says about the card holder. Past the
+            # configured score, or in a classification the bank has named, the
+            # card is hard blocked: the next run cancels it - primary basic /
+            # plastic card code C - and card fee charging stops. Good again and
+            # the block is lifted, but the card is not: a replacement plastic
+            # has to be issued and activated.
+            try:
+                index = int(request.form.get("row", "0"))
+            except ValueError:
+                index = -1
+            target = store.schedule[index] if 0 <= index < len(store.schedule) else None
+            raw = (request.form.get("aging_score") or "").strip()
+            status = (request.form.get("aging_status") or "").strip()
+            score = None
+            if raw:
+                try:
+                    score = int(float(raw))
+                except (TypeError, ValueError):
+                    score = None
+            if target is None or (not raw and not status):
+                flash("Choose a card and give it an aging score, an aging status, or "
+                      "both.", "error")
+            elif raw and score is None:
+                flash("The aging score is a number - 0 for a card holder in order, 8 "
+                      "for one the bank's rule hard blocks.", "error")
+            else:
+                holder = str(target.get(S.CARD_HOLDER, ""))
+                was_score = str(target.get(S.AGING_SCORE, "") or "").strip()
+                was_status = str(target.get(S.AGING_STATUS, "") or "").strip()
+                was_hard = bool(engine_mod.hard_blocked_by_aging(target, cfg))
+                changes = {}
+                if raw:
+                    changes[S.AGING_SCORE] = str(score)
+                if status:
+                    changes[S.AGING_STATUS] = status
+                after = dict(target)
+                after.update(changes)
+                now_hard = bool(engine_mod.hard_blocked_by_aging(after, cfg))
+                if (changes.get(S.AGING_SCORE, was_score) == was_score
+                        and changes.get(S.AGING_STATUS, was_status) == was_status):
+                    flash(holder + " already stands at " + (engine_mod.aging_phrase(target)
+                          or "no aging on the record") + ". Nothing changed.", "warn")
+                else:
+                    store.record_card_event(
+                        index, changes,
+                        "{0}: aging {1} → {2}.".format(
+                            holder, engine_mod.aging_phrase(target) or "none",
+                            engine_mod.aging_phrase(after) or "none"))
+                    due = parse_date(target.get(S.NEXT_DUE))
+                    if now_hard and not was_hard:
+                        tail = (" That is a hard block: on the next run on or after "
+                                + (format_date(due) if due else "the due date")
+                                + " the system cancels the card - primary basic / "
+                                  "plastic card code " + engine_mod.HARD_BLOCK_CODE
+                                + " (Cancelled) - and card fee charging stops. Nothing is "
+                                  "charged while it lasts: no annual fee, and no fee for "
+                                  "the blocking. The due date stands where it stopped.")
+                        kind = "warn"
+                    elif was_hard and not now_hard:
+                        tail = (" The hard block is lifted."
+                                + (" The card stays Cancelled until a replacement plastic "
+                                   "card is issued: record the replacement, activate it, "
+                                   "and the held annual fee is collected on the billing "
+                                   "cycle day of that month. The aging coming good does "
+                                   "not switch a cancelled card back on by itself."
+                                   if engine_mod.is_cancelled(target) else
+                                   " The card was never cancelled on it, so collection "
+                                   "carries on as scheduled."))
+                        kind = "ok"
+                    else:
+                        tail = (" Nothing stops the fee at this aging: the hard block "
+                                "wants a score of " + str(cfg.aging.hard_block_score)
+                                + " or one of " + ", ".join(cfg.aging.hard_block_statuses)
+                                + ".")
+                        kind = "ok"
+                    flash("Aging updated for " + holder + ": "
+                          + (engine_mod.aging_phrase(target) or "none") + " → "
+                          + (engine_mod.aging_phrase(after) or "none") + "." + tail, kind)
         elif action == "billing":
             # The card holder asks for a different billing cycle day. It is the
             # day of the anniversary month the fee falls on; the anniversary
@@ -1239,6 +1602,8 @@ def schedule_page():
         "product": str(row.get(S.PRODUCT, "")).strip(),
         "anniversary": _iso(row.get(S.ANNIVERSARY)),
         "billing": engine_mod._billing_day(row),
+        "aging_score": str(row.get(S.AGING_SCORE, "") or "").strip(),
+        "aging_status": str(row.get(S.AGING_STATUS, "") or "").strip(),
         "paid_from": (engine_mod.paid_year_start(row).isoformat()
                       if engine_mod.paid_year_start(row) else ""),
         "paid_through": (
@@ -1263,12 +1628,14 @@ def schedule_page():
             statuses.append(current)
 
     return render_template("schedule.html", store=store,
+                           data_sets=DATA_SETS,
                            notes_open=_take_notes_open(data),
                            cards=cards,
                            products=products,
                            upgrades=_pending_upgrades(store, cfg),
                            blocked=_blocked_cards(store, cfg),
                            over_limit=_over_limit_cards(store, cfg),
+                           states=_state_notes(store, cfg),
                            block_reasons=[engine_mod.BLOCK_HOLDER_REQUEST,
                                           engine_mod.BLOCK_SUSPECTED_FRAUD],
                            pin_reason=engine_mod.pin_block_reason(cfg.aging.pin_retry_limit),
@@ -1288,6 +1655,11 @@ def schedule_page():
                                           for name in products},
                            statuses=statuses,
                            active_status=engine_mod.ACTIVE_STATUS,
+                           aging_statuses=list(AGING_STATUSES),
+                           aging_good=AGING_GOOD,
+                           hard_block_score=cfg.aging.hard_block_score,
+                           hard_block_statuses=list(cfg.aging.hard_block_statuses),
+                           hard_block_on=cfg.aging.hard_block_enabled,
                            aging_on=cfg.aging.stop_on_status_enabled,
                            stop_statuses=list(cfg.aging.stop_statuses),
                            columns=S.SCHEDULE_COLUMNS,
@@ -1578,6 +1950,16 @@ def config_page():
         cfg.aging.status_stops_fee = form.get("status_stops_fee") == "on"
         cfg.aging.pin_retry_limit = max(1, int(number("pin_retry_limit",
                                                       cfg.aging.pin_retry_limit)))
+        # The hard block: the score that stops a card, and the classifications
+        # that stop one whatever the score says. Good is never one of them -
+        # it is the status that lets a card live.
+        cfg.aging.hard_block_enabled = form.get("hard_block_enabled") == "on"
+        cfg.aging.hard_block_score = max(1, int(number("hard_block_score",
+                                                       cfg.aging.hard_block_score)))
+        picked = tuple(name for name in form.getlist("hard_block_statuses")
+                       if name in AGING_STATUSES and name != AGING_GOOD)
+        if picked:
+            cfg.aging.hard_block_statuses = picked
         cfg.use_catalogue = form.get("use_catalogue") == "on"
 
         # Each product's own fee, plastic fee, VAT treatment and waiver rule.
@@ -1609,6 +1991,8 @@ def config_page():
                            fee_starts=config_mod.FEE_START_LABELS,
                            pendings=config_mod.PENDING_LABELS,
                            rules_for=cfg.rules_for,
+                           aging_statuses=list(AGING_STATUSES),
+                           aging_good=AGING_GOOD,
                            vat_rate_pct=int(round(cfg.fee.vat_rate * 100)))
 
 

@@ -94,7 +94,8 @@ modules; nothing in `rfc/` imports Streamlit.
 | **Card Lost** | The same card holder through a reported loss, then the same later scenarios. |
 | **Credit Limit** | One card holder, one row, one calculation: the available credit limit has finished and the annual fee is force-posted. Nothing else is on the sheet. |
 | **Never Activated** | One card holder who is given a card and never activates it: three anniversaries, an expiry on an unused plastic, and a renewed card on the same PAN. Nothing is charged on any of it — and then the cases that follow: Case 1, the bank's calls bring the holder in on 1 Mar 2029 and the billing cycle day moves 5 → 10; Case 2, the holder calls Customer Care on 10 Feb 2028 to discontinue; Case 3, the card is lost before it is ever activated, replaced on a new PAN, and the second card's activation is charged as the first card's fee. |
-| **Lost and Dormant** | Two card holders whose cards went wrong after activation: one lost the card two days in and never told the bank, one stopped using it until the status went Dormant. The annual fee runs on the configured schedule through both. |
+| **Hard Block Replacement** | A card holder of its own (C5120934): a declined deduction retried the next morning, the aging climbing row by row to score 8 / Doubtful (D/F) so the engine itself hard blocks the card, that card again with the aging back to Good and a replacement plastic owed, and the replacement that brings the card back — same anniversary, six years' validity, and the held fee collected on the billing-cycle day of the month it is activated in. |
+| **Lost and Dormant** | Two cases on one card holder, sharing an opening: C001 activates 12 Apr 2025 and pays that day. Case 4 — the card is lost two days later and never reported. Case 5 — no transaction for three months, so the card is dormanted. The annual fee runs on the configured schedule through both. |
 | **Fee Start Policy** | The two product-level rules side by side on the same facts: a card issued 20 Mar 2025 and activated 20 Mar 2028, read through a product that counts from issuance and collects every pending year, one that counts from the first activation and collects the upcoming year alone, and a reissued card whose fee is not held up by the plastic in the post. |
 | **Mixed 12 Holders** | Twelve cards in every state at once - running, lost, terminated, blocked, moving product - each priced from its own product profile. |
 | **Multiple Card Holders** | Fifteen cards across all five products, for a full scheduler run. |
@@ -286,7 +287,41 @@ else is assumed.
     annual fee collection does not stop either. *(Dormancy belongs to CASA
     accounts and is managed by the CBS rather than by a card system; the engine
     treats the status the way it treats every other one.)*
-15. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
+15. **A declined deduction is retried, not lost.** TMS declining leaves a record
+    with no amount and a Failed status, and the next due date does not move - so
+    the scheduler's next run takes it. **Last Fee/Charged Date** is the day the
+    money actually moved, which is not always the day it fell due: a fee that
+    fell due 5 Mar 2027 and was taken the next morning reads *last due date
+    5 Mar 2027, last fee charged date 6 Mar 2027*.
+16. **A hard block stops charging; the replacement that lifts it collects on the
+    billing day.** The card carries two facts from the collections side: an
+    **Aging Score** and an **Aging Status**. Where the score reaches the
+    configured number - 8 by default - or the status lands in one of the
+    classifications the bank has named, *Doubtful (D/F)* and *Bad / Loss*, TMS
+    cannot collect and the card is finished: the system **cancels** it, primary
+    basic / plastic card code **C**, and card fee charging stops (rule 13).
+    The block is found at collection time, so it lands on the first run on or
+    after the due date: a record is written **with no amount** and a *Cancelled -
+    Hard Block, system initiated* status, the next due date **stands where it
+    stopped**, and the cancellation is written once, not again every night.
+    Nothing is taken while it lasts - no annual fee, and no fee for the blocking.
+    The score is read only while the status is not Good: **Good is the bank's own
+    word that the card holder is in order again**, so it lifts the block whatever
+    the score says. It does not lift the cancellation - a card is never quietly
+    switched back on, and activating the old plastic will not do it either. When
+    the aging status returns to Good a replacement plastic
+    must be issued; it keeps the **original anniversary**, and its expiry is its
+    own validity from its creation date.
+    On activation, **no annual fee is charged upon activation**: the fee that was
+    held falls on the **billing-cycle day of the month the card is activated in**,
+    and where that day has already passed, on the next month's.
+    *(Held fee due 5 Mar 2029, card replaced 25 May 2029 and activated 1 Jun 2029:
+    nothing on the 1st, BDT 5,000.00 on 5 Jun 2029 covering 5 Mar 2029 to 4 Mar
+    2030, and the card back on its own cycle for 5 Mar 2030.)*
+    The rule is the held fee's alone: a plastic issued **before** the fee fell due
+    is an ordinary card that pays on its own due date, and a card re-issued on a
+    product move is never held at all.
+17. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
    Defaults: Platinum annual fee BDT 5,000.00, VAT off, and the waiver schedule
    on - year 1 free, year 2 pays 20%, year 3 50%, year 4 the full amount.
 
@@ -311,7 +346,7 @@ Card Status, Expiry date and Activation Date differ on later rows because those
 change through CMS events (damage replacement, renewal), not through the fee
 engine. The Validation screen reports them separately for that reason.
 
-The schedule is 24 columns and the deduction table 30. A sheet that carries extra
+The schedule is 26 columns and the deduction table 32. A sheet that carries extra
 columns loads fine; anything outside those sets is ignored. The last two schedule
 columns - **Upgraded from Product** and **Product Upgrade date** - are blank on an
 ordinary row and carry a product move - upgrade or downgrade - until the night it
@@ -322,9 +357,15 @@ Limit** and **Purchase Outstanding** carry the card account's credit line, and
 the deduction table adds **Available Credit Limit** for what is left of it once
 the fee has been posted. **First Activation Date** is the day the card holder
 first switched a card on for the account; unlike Activation Date it belongs to
-the account rather than to the plastic, and it never moves. **Cancellation
+the account rather than to the plastic, and it never moves. **Aging Score** and
+**Aging Status** are what the collections side says about the card holder: the
+score is a number, 0 for a holder in order, and the status is the classification
+it lands in - Good, Special Mention, Substandard, Doubtful (D/F) or Bad / Loss.
+Past the configured score, or in a classification the bank has named, they hard
+block the card (rule 16). **Cancellation
 Date**, **Cancellation Reason** and **Cancellation Request Channel** are the
-three facts recorded when a card holder asks for a card to be discontinued.
+three facts recorded when a card is cancelled - by the card holder asking, or by
+the system on a hard block, which is what the request channel says.
 
 ## Known gaps, needing a rule before they are built
 

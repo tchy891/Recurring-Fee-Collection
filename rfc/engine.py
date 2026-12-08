@@ -14,9 +14,11 @@ from enum import Enum
 from . import schema as S
 from . import activation as activation_mod
 from .calculator import FeeBreakdown, calculate, combine, max_waiver_year
-from .config import EngineConfig, move_a, move_label, move_noun, move_verb
+from .config import (AGING_GOOD, EngineConfig, move_a, move_label, move_noun,
+                     move_verb)
 from .dateutils import (add_years, coverage_primary, coverage_upcoming, format_date,
-                        format_range, months_inclusive, next_due_date, parse_date)
+                        format_range, months_inclusive, next_due_date, parse_date,
+                        resume_on)
 
 DASH = "—"
 
@@ -118,6 +120,87 @@ def is_temporarily_blocked(row: dict) -> bool:
     return not is_lost_marked(row.get(S.CARD_STATUS))
 
 
+# The hard block. The collections side keeps a score on the card holder and a
+# classification to go with it. Past the configured score, or in one of the
+# classifications that stop a card, the card is hard blocked: the system
+# cancels it, the primary basic / plastic card code goes to C, and card fee
+# charging stops. It is the bank acting, not the card holder asking.
+HARD_BLOCK_CHANNEL = "System initiated (aging)"
+HARD_BLOCK_CODE = "C"
+
+
+def aging_score(row: dict):
+    """The collections score on the card holder, where the CMS carries one."""
+    raw = str(row.get(S.AGING_SCORE, "") or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def aging_status(row: dict) -> str:
+    """The classification the card holder is in: Good, or a degree of trouble."""
+    return str(row.get(S.AGING_STATUS, "") or "").strip()
+
+
+def aging_is_good(row: dict) -> bool:
+    """Has the card holder's aging status come back to Good?"""
+    return aging_status(row).lower() == AGING_GOOD.lower()
+
+
+def hard_blocked_by_aging(row: dict, config: EngineConfig) -> str:
+    """Why this card is hard blocked, or "" if it is not.
+
+    Two things trigger it: an aging score that has reached the configured
+    number, and an aging status the bank has named as one that stops a card.
+    A status of Good is the bank's own word that the card holder is in order
+    again, so it releases the block however the score stands - the score is
+    read only while the status is not Good.
+    """
+    aging = config.aging
+    if not aging.hard_block_enabled:
+        return ""
+    status = aging_status(row)
+    if aging_is_good(row):
+        return ""
+    score = aging_score(row)
+    by_status = any(status.lower() == named.lower()
+                    for named in aging.hard_block_statuses if named)
+    by_score = score is not None and score >= aging.hard_block_score
+    if not (by_status or by_score):
+        return ""
+    said = []
+    if score is not None:
+        said.append("aging score " + str(score)
+                    + (" has reached the hard block score of " + str(aging.hard_block_score)
+                       if by_score else ""))
+    if status:
+        said.append("aging status " + status
+                    + (", a classification that stops a card" if by_status else ""))
+    return "; ".join(said) if said else "the aging rule"
+
+
+def cancelled_by_hard_block(row: dict) -> bool:
+    """Was this card cancelled by the system over aging, not by its holder?"""
+    how = str(row.get(S.CANCEL_CHANNEL, "") or "").strip().lower()
+    why = str(row.get(S.CANCEL_REASON, "") or "").strip().lower()
+    return how == HARD_BLOCK_CHANNEL.lower() or "hard block" in why
+
+
+def awaits_replacement_plastic(row: dict, config: EngineConfig) -> bool:
+    """Cancelled over aging, aging now Good: a replacement plastic is owed.
+
+    The engine never quietly un-cancels a card. The card holder clears what is
+    owed, the aging status comes back to Good, and a replacement plastic card
+    has to be issued and activated before the card can be used again.
+    """
+    return (is_cancelled(row) and cancelled_by_hard_block(row)
+            and aging_is_good(row)
+            and not parse_date(row.get(S.REPLACEMENT)))
+
+
 def status_halts_fee(row: dict, config: EngineConfig) -> bool:
     """Does this card's status stop the annual fee as well as the card?
 
@@ -169,7 +252,8 @@ def ever_activated(row: dict, on: date | None = None) -> bool:
     return activation is not None and on is not None and activation <= on
 
 
-def reinstates_on_activation(row: dict, processing_date: date) -> bool:
+def reinstates_on_activation(row: dict, processing_date: date,
+                             config: EngineConfig | None = None) -> bool:
     """Should this card's status go back to Active today?
 
     A card is taken off when it is lost, damaged or expires. The replacement or
@@ -188,6 +272,11 @@ def reinstates_on_activation(row: dict, processing_date: date) -> bool:
     # engine: the plastic in the holder's hand was activated long before the
     # block, and that old date must not quietly put the card back in force.
     if is_temporarily_blocked(row):
+        return False
+    # A hard block is not lifted by activating a plastic either. The aging
+    # status has to come back to Good first; only then is a replacement card
+    # issued, and that activation is what puts the card back in force.
+    if config is not None and hard_blocked_by_aging(row, config):
         return False
     activation = parse_date(row.get(S.ACTIVATION))
     if activation is None or activation > processing_date:
@@ -384,6 +473,7 @@ def credit_story(credit: dict, what: str = "annual fee") -> str:
 class Decision(str, Enum):
     FIRST_FEE = "First fee on activation"
     CANCELLED = "Card cancelled"
+    HARD_BLOCK = "Hard block, system initiated"
     DUE = "Due"
     NOT_DUE = "Not due yet"
     NOT_ACTIVATED = "Card not activated"
@@ -420,6 +510,14 @@ class ProcessResult:
     trail: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
 
+    @property
+    def collected(self) -> bool:
+        """Did money actually move? A row can change without a fee being taken:
+        a hard block writes the cancellation onto the card and takes nothing."""
+        rec = self.deduction_record or {}
+        return bool(str(rec.get(S.BANK_FEE, "") or "").strip()
+                    or str(rec.get(S.PLASTIC_FEE, "") or "").strip())
+
 
 def _billing_day(row: dict) -> int:
     raw = str(row.get(S.BILLING_DAY, "")).strip()
@@ -440,6 +538,39 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
 
     status = str(row.get(S.CARD_STATUS, "")).strip()
 
+    # The hard block. The card holder's aging has gone past what the bank
+    # allows, so the card is cancelled by the system - primary basic / plastic
+    # card code C - and card fee charging stops. This stands ahead of the rest
+    # because nothing is charged while it lasts: no annual fee, and no fee for
+    # the blocking itself.
+    # The hard block is found at collection time: TMS is asked on the due date,
+    # and that is when the aging stops the card. A card whose aging has gone
+    # bad but whose fee is not due yet is left alone until the day it would
+    # have been charged.
+    hard = hard_blocked_by_aging(row, config)
+    reached = ((next_due is not None and processing_date >= next_due)
+               or (next_due is None and activation is not None
+                   and processing_date >= activation))
+    if hard and reached:
+        if is_cancelled(row):
+            return Evaluation(
+                Decision.HARD_BLOCK,
+                reason="The card is already hard blocked and cancelled (" + hard
+                       + "). Primary basic / plastic card code " + HARD_BLOCK_CODE
+                       + " (Cancelled), and card fee charging has stopped, so nothing is "
+                         "charged and the due date stands where it stopped. When the "
+                         "aging status returns to " + AGING_GOOD + ", a replacement "
+                         "plastic card must be issued.")
+        return Evaluation(
+            Decision.HARD_BLOCK,
+            reason="TMS cannot collect on this card: " + hard + ". The card is hard "
+                   "blocked, so the system cancels it - primary basic / plastic card "
+                   "code " + HARD_BLOCK_CODE + " (Cancelled) - and card fee charging "
+                   "stops. No annual fee is taken today and no fee is charged for the "
+                   "blocking; the due date stands where it stopped. When the aging "
+                   "status returns to " + AGING_GOOD + ", a replacement plastic card "
+                   "must be issued before the card can be used again.")
+
     # A cancelled card is finished. Nothing more is charged on it - not the
     # annual fee, and not a fee for the cancelling - and its due date stands
     # where it stopped.
@@ -450,6 +581,25 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
         told = ((" Cancelled " + format_date(when) + ".") if when else "")
         told += ((" Reason: " + why + ".") if why else "")
         told += ((" Requested through " + how + ".") if how else "")
+        if cancelled_by_hard_block(row):
+            # The system cancelled this one over aging, and the aging has since
+            # come back to Good: the block is lifted, but the card is not. A
+            # replacement plastic has to be issued and activated, and the
+            # engine never un-cancels a card on its own.
+            waiting = ("" if not awaits_replacement_plastic(row, config) else
+                       " The aging status is " + AGING_GOOD + " again, so the hard block "
+                       "is lifted and a replacement plastic card must now be issued: "
+                       "record the replacement and activate it, and the held annual fee "
+                       "is collected on the billing cycle day of the activation month. "
+                       "Until then the card stays cancelled - the aging coming good does "
+                       "not switch a cancelled card back on by itself.")
+            return Evaluation(
+                Decision.CANCELLED,
+                reason="The system cancelled this card on a hard block, so it is "
+                       "cancelled." + told + " Card fee charging has stopped: no annual "
+                       "fee is charged while it lasts and no fee is charged for the "
+                       "blocking, and the next due date stands where it stopped."
+                       + waiting)
         return Evaluation(
             Decision.CANCELLED,
             reason="The card holder asked for this card to be discontinued, so it is "
@@ -564,6 +714,26 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
         cycles.append(following)
         following = next_due_date(following, anniversary.month, _billing_day(row))
 
+    # A card that was off while a fee fell due, and was given a new plastic
+    # after it, does not pay on the day the card holder switches that plastic
+    # on: what was held falls on the billing-cycle day of the month it was
+    # activated in. The new plastic has to be younger than the held fee - a
+    # replacement issued before the fee fell due is an ordinary card that paid
+    # on time, and a card re-issued on a product move is never held at all.
+    replaced = parse_date(row.get(S.REPLACEMENT))
+    if (activation is not None and activation > cycles[0]
+            and processing_date >= activation
+            and replaced is not None and replaced >= cycles[0]
+            and not upgrade_pending(row)):
+        resume = resume_on(activation, _billing_day(row))
+        if processing_date < resume:
+            return Evaluation(
+                Decision.NOT_DUE,
+                reason="The fee due " + format_date(cycles[0]) + " was held while the "
+                       "card was off. The card was activated on " + format_date(activation)
+                       + ", and no fee is charged upon activation: it falls on the "
+                         "billing-cycle day of that month, " + format_date(resume) + ".")
+
     if len(cycles) == 1:
         return Evaluation(Decision.DUE, next_due, cycles=cycles,
                           reason="Next due date " + format_date(next_due) + " has arrived.")
@@ -655,6 +825,99 @@ def _base_remark(evaluation: Evaluation, row: dict, config: EngineConfig,
     return "Scheduled"
 
 
+CANCELLED_STATUS = "Cancelled"
+
+
+def aging_phrase(row: dict) -> str:
+    """The card holder's aging as the cancellation reason states it."""
+    said = []
+    score = aging_score(row)
+    if score is not None:
+        said.append("aging score " + str(score))
+    if aging_status(row):
+        said.append("aging status " + aging_status(row))
+    return ", ".join(said)
+
+
+def hard_block_reason(row: dict, tms_succeeds: bool = True) -> str:
+    """What the CMS records as the reason the system cancelled this card."""
+    tms = "" if tms_succeeds else "TMS failed, "
+    said = aging_phrase(row)
+    return ("Hard block, system initiated - " + tms + (said + "; " if said else "")
+            + "primary basic / plastic card code " + HARD_BLOCK_CODE + " (Cancelled), "
+            "so card fee charging stops until the aging status returns to " + AGING_GOOD)
+
+
+def _hard_block(row: dict, processing_date: date, config: EngineConfig,
+                evaluation: Evaluation, trail: list,
+                tms_succeeds: bool = True) -> ProcessResult:
+    """Cancel a hard blocked card and stop its fee charging.
+
+    Nothing is charged: the record is written so the night is accounted for,
+    but it carries no amount, and the next due date stands where it stopped.
+    A card already hard blocked is left exactly as it is - the cancellation is
+    written once, not again every night the run passes over it.
+    """
+    if is_cancelled(row):
+        trail.append((
+            "Card fee charging stopped",
+            "Already cancelled on this hard block, so there is nothing to write: no fee "
+            "is taken and the due date does not move. It takes a replacement plastic "
+            "card to put the card back in use once the aging status is "
+            + AGING_GOOD + " again."))
+        return ProcessResult(evaluation, trail=trail)
+
+    why = hard_block_reason(row, tms_succeeds)
+    status = CANCELLED_STATUS + " - Hard Block, system initiated"
+
+    trail.append((
+        "Request TMS to deduct " + DASH + " " + status,
+        "Not asked. " + (evaluation.reason or why)))
+
+    record = dict(row)
+    record[S.TODAY] = format_date(processing_date)
+    record[S.CARD_STATUS] = CANCELLED_STATUS
+    record[S.CANCELLED_ON] = format_date(processing_date)
+    record[S.CANCEL_REASON] = why
+    record[S.CANCEL_CHANNEL] = HARD_BLOCK_CHANNEL
+    # No amount on the record: a hard block takes nothing, so nothing here can
+    # be read as collected.
+    record[S.BANK_FEE] = ""
+    record[S.PLASTIC_FEE] = ""
+    record[S.REFUND] = ""
+    record[S.FEE_STATUS] = status
+    record[S.REMARKS] = (
+        "Card status: " + status + ". " + why[0].upper() + why[1:]
+        + ". No annual fee was taken and no fee was charged for the blocking; the "
+          "schedule was not advanced. When the aging status returns to " + AGING_GOOD
+        + ", a replacement plastic card must be issued and activated, and the held "
+          "annual fee is collected on the billing cycle day of that month.")
+    record.setdefault(S.AVAILABLE, "")
+    record.setdefault(S.REPLACEMENT, "")
+    record.setdefault(S.BLOCK_REASON, "")
+
+    updated = dict(row)
+    updated[S.CARD_STATUS] = CANCELLED_STATUS
+    updated[S.CANCELLED_ON] = format_date(processing_date)
+    updated[S.CANCEL_REASON] = why
+    updated[S.CANCEL_CHANNEL] = HARD_BLOCK_CHANNEL
+    updated[S.TODAY] = format_date(processing_date)
+
+    trail.append((
+        "Record fee collection history",
+        "Written with no amount " + DASH + " the card was cancelled on a hard block, so "
+        "there is nothing to collect."))
+    trail.append((
+        "Update CMS table",
+        "Card status " + CANCELLED_STATUS + ", cancelled " + format_date(processing_date)
+        + ", primary basic / plastic card code " + HARD_BLOCK_CODE
+        + ". Cancellation channel " + HARD_BLOCK_CHANNEL + ". The next due date stands "
+          "at " + (format_date(parse_date(row.get(S.NEXT_DUE))) or DASH) + "."))
+    trail.append(("Proceed to next record", ""))
+
+    return ProcessResult(evaluation, None, record, updated, trail)
+
+
 def process(row: dict, processing_date: date, config: EngineConfig,
             tms_succeeds: bool = True,
             paid_reference: float | None = None) -> ProcessResult:
@@ -667,6 +930,9 @@ def process(row: dict, processing_date: date, config: EngineConfig,
     trail: list = []
     evaluation = evaluate(row, processing_date, config)
     trail.append(("Filter data from CMS", evaluation.reason))
+
+    if evaluation.decision is Decision.HARD_BLOCK:
+        return _hard_block(row, processing_date, config, evaluation, trail, tms_succeeds)
 
     if not evaluation.chargeable:
         return ProcessResult(evaluation, trail=trail)
@@ -926,7 +1192,10 @@ def process(row: dict, processing_date: date, config: EngineConfig,
     # ordinary single cycle is the due date that just came round.
     updated[S.LAST_DUE] = format_date(paid_to) if evaluation.cycles else (
         format_date(previous_due) if previous_due else "")
-    updated[S.LAST_CHARGED] = format_date(paid_to if evaluation.cycles else charge_date)
+    # The day the fee was actually taken, which is not always the day it fell
+    # due: a retry the next morning, or a cycle held while the card was off and
+    # collected when it came back, is charged on the day the money moved.
+    updated[S.LAST_CHARGED] = format_date(processing_date)
     updated[S.NEXT_DUE] = format_date(new_next_due)
     updated[S.TODAY] = format_date(processing_date)
     # The row now stands at the *next* due date, so its cover must read forward
@@ -1201,7 +1470,12 @@ def run_batch(schedule: list, processing_date: date, config: EngineConfig,
         if result.updated_row:
             out_row = result.updated_row
             records.append(result.deduction_record)
-            charged += 1
+            # A hard block writes the cancellation onto the card and takes
+            # nothing, so the row changes without a fee being collected.
+            if result.collected:
+                charged += 1
+            else:
+                skipped += 1
         else:
             out_row = dict(row)
             if result.deduction_record:
@@ -1213,7 +1487,7 @@ def run_batch(schedule: list, processing_date: date, config: EngineConfig,
         # its new plastic is activated. It happens after the run, not before, so
         # the annual fee is never collected on the strength of a status the card
         # only reaches at the end of the day: collection resumes on the next run.
-        if reinstates_on_activation(row, processing_date):
+        if reinstates_on_activation(row, processing_date, config):
             out_row[S.CARD_STATUS] = ACTIVE_STATUS
 
         out_schedule.append(out_row)

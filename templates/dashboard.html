@@ -185,8 +185,8 @@
   {% endif %}
 
   {% call notes("What this sheet is carrying", (upgrades|length) + (blocked|length)
-                + (over_limit|length), notes_open,
-                "product moves, temporary blocks and credit lines that will not cover the next fee") %}
+                + (over_limit|length) + (states|length), notes_open,
+                "what the engine will do with each card, and what to press to change it") %}
     {% if upgrades %}
       <div class="note">
         {% for up in upgrades %}
@@ -213,6 +213,19 @@
               a block stops the card, not the card holder relationship.
             {% endif %}
           </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if states %}
+      <div class="note">
+        {% for n in states %}
+          <div>{% if n.holder %}<b>{{ n.holder }}</b> &middot; {{ n.product }} {% endif %}
+            {{ n.line }}
+            {% if n.due_iso %}
+              <a href="/engine.html?proc_date={{ n.due_iso }}">Open the engine on {{ n.due }}</a>.
+            {% endif %}
+            {{ n.action }}</div>
         {% endfor %}
       </div>
     {% endif %}

@@ -29,6 +29,8 @@ SAMPLE_POLICY = os.path.join(DATA_DIR,
                              "Card Holders Fee Schedule - Fee Start Policy.csv")
 SAMPLE_LOSTDORMANT = os.path.join(
     DATA_DIR, "Card Holders Fee Schedule - Lost and Dormant.csv")
+SAMPLE_HARDBLOCK = os.path.join(
+    DATA_DIR, "Card Holders Fee Schedule - Hard Block Replacement.csv")
 SAMPLE_MIXED = os.path.join(DATA_DIR,
                             "Card Holders Fee Schedule - Mixed 12 Holders.csv")
 
@@ -279,6 +281,25 @@ class DataStore:
                    source_name="Card Holders Fee Schedule - Lost and Dormant.csv "
                                "(sample)",
                    source_key="lostdormant",
+                   baseline=[dict(r) for r in schedule])
+
+    @classmethod
+    def from_hard_block_sample(cls) -> "DataStore":
+        """One card holder through a missed schedule, a hard block and a new card.
+
+        A declined deduction retried the next morning; TMS failing again until
+        the aging score cancels the card and fee charging stops; and the
+        replacement that brings it back, which keeps the original anniversary
+        and collects the held fee on the billing-cycle day of the month it is
+        activated in - never on the activation day itself.
+        """
+        schedule, notes = load_sample(SAMPLE_HARDBLOCK, S.SCHEDULE_COLUMNS)
+        stamp_today(schedule)
+        return cls(schedule=schedule, deductions=[], schedule_notes=notes,
+                   reference_deductions=[],
+                   source_name="Card Holders Fee Schedule - Hard Block "
+                               "Replacement.csv (sample)",
+                   source_key="hardblock",
                    baseline=[dict(r) for r in schedule])
 
     @classmethod

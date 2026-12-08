@@ -128,6 +128,23 @@ def due_after_activation(anniversary: date, activation: date,
     raise ValueError("could not derive a due date after activation")
 
 
+def resume_on(activation: date, billing_day: int) -> date:
+    """The billing-cycle day of the month a card is activated in.
+
+    A card that was off and has come back does not pay on the day the card
+    holder switches it on: the fee that was held falls on the billing-cycle day
+    of that month. Activated on 1 June with a billing cycle day of 5, the fee
+    is taken on 5 June. Where that day has already gone by when the card is
+    activated, it is the next month's.
+    """
+    candidate = clamp_day(activation.year, activation.month, billing_day)
+    if candidate >= activation:
+        return candidate
+    year = activation.year + 1 if activation.month == 12 else activation.year
+    month = 1 if activation.month == 12 else activation.month + 1
+    return clamp_day(year, month, billing_day)
+
+
 def billing_on_or_after(anniversary: date, billing_day: int) -> date:
     """The billing-cycle day of the anniversary month, never before the anniversary.
 

@@ -52,6 +52,14 @@ FIRST_ACTIVATION = "First Activation Date"
 # they stay on it: a cancelled card is the end of that card, and nothing is
 # charged on it again. The card *account* may well still be live; this is the
 # plastic and the fee that runs with it.
+# What the collections side says about the card holder. The score is a number
+# the bank keeps; the status is the classification it lands in. Together they
+# are what hard blocks a card: past the configured score, or in one of the
+# classifications that stop a card, the card is cancelled and fee charging
+# stops until the aging status is Good again.
+AGING_SCORE = "Aging Score"
+AGING_STATUS = "Aging Status"
+
 CANCELLED_ON = "Cancellation Date"
 CANCEL_REASON = "Cancellation Reason"
 CANCEL_CHANNEL = "Cancellation Request Channel"
@@ -64,7 +72,7 @@ SCHEDULE_COLUMNS = [
     ACTIVATION, BILLING_DAY, NEXT_DUE, LAST_DUE, LAST_CHARGED, TODAY, COVER_1,
     REPLACEMENT, UPGRADE_FROM, UPGRADE_DATE, BLOCK_REASON,
     CREDIT_LIMIT, OUTSTANDING, FIRST_ACTIVATION,
-    CANCELLED_ON, CANCEL_REASON, CANCEL_CHANNEL,
+    AGING_SCORE, AGING_STATUS, CANCELLED_ON, CANCEL_REASON, CANCEL_CHANNEL,
 ]
 
 # --- Card Holder Fee Deduction: the schedule columns plus the outcome --------
@@ -107,6 +115,8 @@ SHORT_LABELS = {
     OUTSTANDING: "Outstanding",
     AVAILABLE: "Available Limit",
     FIRST_ACTIVATION: "First Activation",
+    AGING_SCORE: "Aging Score",
+    AGING_STATUS: "Aging Status",
     CANCELLED_ON: "Cancelled On",
     CANCEL_REASON: "Cancel Reason",
     CANCEL_CHANNEL: "Request Channel",
@@ -203,6 +213,11 @@ _ALIASES = {
     "first activation": FIRST_ACTIVATION,
     "first ever activation date": FIRST_ACTIVATION,
     "original activation date": FIRST_ACTIVATION,
+    "aging score": AGING_SCORE,
+    "ageing score": AGING_SCORE,
+    "aging status": AGING_STATUS,
+    "ageing status": AGING_STATUS,
+    "classification": AGING_STATUS,
     "cancellation date": CANCELLED_ON,
     "cancelled on": CANCELLED_ON,
     "cancellation reason": CANCEL_REASON,

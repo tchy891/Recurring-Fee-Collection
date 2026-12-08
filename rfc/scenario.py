@@ -52,6 +52,15 @@ SCENARIOS = {
                   "charged for the cancelling either. The day, the reason and the "
                   "channel the request came in on are recorded against the card. The "
                   "card account itself is a separate matter and may still be live."),
+    "hard_block": ("Hard block", "fail",
+                   "The card holder's aging went past what the bank allows - the aging "
+                   "score reached the hard block number, or the aging status landed in a "
+                   "classification that stops a card. The system cancels the card, "
+                   "primary basic / plastic card code C, and card fee charging stops: "
+                   "nothing is charged while it lasts, and no fee is charged for the "
+                   "blocking. When the aging status returns to Good a replacement "
+                   "plastic card must be issued, and the held annual fee is collected on "
+                   "the billing cycle day of the month it is activated in."),
     "blocked": ("Temporary block", "note",
                 "The card is blocked for a while - the card holder asked for it, the "
                 "activity looked fraudulent, or the PIN was entered wrongly more times "
@@ -133,6 +142,10 @@ def _classify(text: str, has_fee: bool) -> str:
     low = (text or "").lower()
     if not low.strip():
         return "scheduled" if has_fee else "unknown"
+    # A hard block is read before an ordinary cancellation: the system cancelled
+    # the card over aging, which is not the card holder asking to discontinue it.
+    if "hard block" in low:
+        return "hard_block"
     if "cancelled" in low or "discontinue" in low:
         return "cancelled"
     # A temporary block is read first: the row says so in its own words, and a
@@ -180,7 +193,12 @@ def from_row(row: dict, config=None) -> Scenario:
         blob = (remarks + " " + str(row.get(S.CARD_STATUS, ""))).lower()
         key = "lost" if ("lost" in blob or "stolen" in blob) else "replacement"
     elif cancelled:
-        key = "cancelled"
+        # The system cancelling a card over aging is not the card holder asking
+        # to discontinue it: the reason and the channel say which happened.
+        told = (remarks + " " + str(row.get(S.CANCEL_REASON, "") or "")
+                + " " + str(row.get(S.CANCEL_CHANNEL, "") or "")).lower()
+        key = ("hard_block" if ("hard block" in told
+                                or "system initiated" in told) else "cancelled")
     elif upgraded_from or refund:
         # The row says it itself: a product it came from, or money paid back.
         key = move_key(row, config, remarks)
@@ -263,6 +281,41 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
             + ": the unused months of the old product's year are refunded at EOD on "
             + format_date(row.get(S.NEXT_DUE))
             + ", and the new product's annual fee is deducted after it.")
+        return sc
+
+    # A hard block is read before an ordinary cancellation. It is named on a
+    # card the system has already cancelled over aging, and on one whose aging
+    # has gone past what the bank allows and has yet to be run - the schedule
+    # list says what is about to happen to it.
+    told = (str(row.get(S.CANCEL_REASON, "") or "") + " "
+            + str(row.get(S.CANCEL_CHANNEL, "") or "")).lower()
+    hard = "hard block" in told or "system initiated" in told
+    if not hard and config is not None:
+        from . import engine as engine_mod
+        hard = bool(engine_mod.hard_blocked_by_aging(row, config))
+    if hard or "hard block" in decision:
+        label, kind, meaning = SCENARIOS["hard_block"]
+        sc = Scenario(key="hard_block", label=label, kind=kind, meaning=meaning)
+        said = []
+        if str(row.get(S.AGING_SCORE, "") or "").strip():
+            said.append("aging score " + str(row.get(S.AGING_SCORE, "")).strip())
+        if str(row.get(S.AGING_STATUS, "") or "").strip():
+            said.append("aging status " + str(row.get(S.AGING_STATUS, "")).strip())
+        when = str(row.get(S.CANCELLED_ON, "") or "").strip()
+        sc.extras.append(
+            (", ".join(said) + ". " if said else "")
+            + (("Cancelled " + when + " by the system, primary basic / plastic card "
+                "code C, and card fee charging has stopped. ") if when else
+               ("The card is hard blocked, so the system cancels it - primary basic / "
+                "plastic card code C - and card fee charging stops. "))
+            + "Nothing is charged while it lasts. "
+            + (("The aging status is Good again, so a replacement plastic card must now "
+                "be issued")
+               if str(row.get(S.AGING_STATUS, "")).strip().lower() == "good" else
+               ("When the aging status returns to Good a replacement plastic card must "
+                "be issued"))
+            + ", and the held annual fee is collected on the billing cycle day of the "
+              "month it is activated in.")
         return sc
 
     if str(row.get(S.CANCELLED_ON, "") or "").strip() or "cancel" in decision:

@@ -142,6 +142,48 @@
           <p class="hint" style="margin:4px 0 0">Case 3 of a block. The number is written
              into the reason recorded against the card.</p>
         </div>
+
+        <h4>Hard block &mdash; aging score and status</h4>
+        <p class="hint oneline" style="margin-top:0" tabindex="0"
+           data-tip="A hard block is the bank stopping the card, not the card holder asking. The collections side keeps a score on the card holder and a classification to go with it; past the score, or in one of the classifications named here, TMS cannot collect and the card is finished: the system cancels it, the primary basic / plastic card code goes to C (Cancelled), and card fee charging stops. Nothing is charged while it lasts - no annual fee, and no fee for the blocking - and the next due date stands where it stopped. The aging status returning to Good lifts the block but not the cancellation: a replacement plastic card must be issued and activated, and the held annual fee is then collected on the billing-cycle day of the month it is activated in. The score is read only while the status is not Good."
+           >A hard block is the bank stopping the card, not the card holder asking. Past the
+           score below, or in one of the classifications named, the system cancels the card
+           &mdash; primary basic / plastic card code <b>C</b> (Cancelled) &mdash; and card
+           fee charging stops: nothing is charged while it lasts, and the next due date
+           stands where it stopped. When the aging status returns to
+           <b>{{ aging_good }}</b> the block is lifted but the card is not: a replacement
+           plastic card must be issued and activated, and the held annual fee is collected
+           on the billing-cycle day of that month.</p>
+        <div class="check">
+          <input type="checkbox" id="hard_block_enabled" name="hard_block_enabled"
+                 {% if cfg.aging.hard_block_enabled %}checked{% endif %}>
+          <label for="hard_block_enabled">Hard block a card on its aging. With this off the
+            aging score and status are recorded against the card and nothing acts on
+            them.</label>
+        </div>
+        <div class="row">
+          <div class="field" style="max-width:260px">
+            <label for="hard_block_score">Aging score that hard blocks</label>
+            <input type="number" min="1" max="99" id="hard_block_score"
+                   name="hard_block_score" value="{{ cfg.aging.hard_block_score }}">
+            <p class="hint" style="margin:4px 0 0">Read only while the aging status is not
+               {{ aging_good }}.</p>
+          </div>
+          <div class="field">
+            <label for="hard_block_statuses">Aging statuses that stop a card</label>
+            <select id="hard_block_statuses" name="hard_block_statuses" multiple
+                    size="{{ aging_statuses|length }}"
+                    style="height:auto;padding:10px 12px;line-height:1.6">
+              {% for name in aging_statuses %}
+                <option value="{{ name }}"
+                  {% if name in cfg.aging.hard_block_statuses %}selected{% endif %}
+                  {% if name == aging_good %}disabled{% endif %}>{{ name }}</option>
+              {% endfor %}
+            </select>
+            <p class="hint" style="margin:4px 0 0">{{ aging_good }} is the status that lets
+               a card live, so it is never one of these.</p>
+          </div>
+        </div>
       </div>
     </div>
 

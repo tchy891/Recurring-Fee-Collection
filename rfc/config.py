@@ -126,6 +126,14 @@ class ProductConfig:
     pending_policy: str = PENDING_ALL
 
 
+# The classifications the collections side puts a card holder in, worst last.
+# Good is the one that lets a card live; the rest are degrees of trouble, and
+# the configuration says which of them stop a card outright.
+AGING_GOOD = "Good"
+AGING_STATUSES = (AGING_GOOD, "Special Mention", "Substandard", "Doubtful (D/F)",
+                  "Bad / Loss")
+
+
 @dataclass
 class AgingConfig:
     """Aging System: the rule that can stop a fee or charge.
@@ -158,6 +166,16 @@ class AgingConfig:
     # Case 3 of a temporary block: the PIN entered wrongly more times than the
     # limit configured here. The number is what the block reason records.
     pin_retry_limit: int = 3
+
+    # The hard block. A card whose aging score reaches this number, or whose
+    # aging status is one of these classifications, is cancelled by the system:
+    # plastic card code C, and card fee charging stops. Nothing is charged
+    # while it lasts, and when the aging status is Good again a replacement
+    # plastic card has to be issued before the card can be used - the engine
+    # never quietly un-cancels a card.
+    hard_block_score: int = 8
+    hard_block_statuses: tuple = ("Doubtful (D/F)", "Bad / Loss")
+    hard_block_enabled: bool = True
 
 
 @dataclass

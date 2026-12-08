@@ -1,20 +1,20 @@
-Card Holder,Product ,Card Status,Fee Type,Trigger,"Anniversary/
+﻿Card Holder,Product ,Card Status,Fee Type,Trigger,"Anniversary/
 Creation/Perso Date",Expiry date (Anniversary Date + Card Validity),Activation Date,Billing Cycle/Day of the Month,Next Due Date,Last Due date,Last Fee/Charged Date,Current Date/ Today,Due Date to Onwards,Card Replacement date,"Bank Fees/
-Charge",Fee/Charged Status,Reason/Remarks
+Charge",Fee/Charged Status,Reason/Remarks,Aging Score,Aging Status
 C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","March 15, 2025",5,,,,"March 15, 2025","March 15, 2025 to 
-March 4, 2026",,5000,Success,On Card Activation Date. Card validity is for 3 years 2025 to 2028.
+March 4, 2026",,5000,Success,On Card Activation Date. Card validity is for 3 years 2025 to 2028.,,
 C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","March 15, 2025",5,"March 5, 2026",,"March 15, 2025","March 5, 2026","March 5, 2026 to 
-March 4, 2027",,5000,Success,Scheduled
+March 4, 2027",,5000,Success,Scheduled,,
 C001,Platinum,Terminated,Annual Fee,Anniversary,"March 1, 2025","November 30, 2029","December 1, 2026",5,"March 5, 2027","March 5, 2026","March 5, 2026","December 1, 2026",,"A replacement fee of BDT 150 will be deducted from the cardholder’s account at the end of the day (EOD) on November 20, 2026.",,,"Suppose a card is damaged around November 2026, and its status is changed to Terminated. The cardholder requests a replacement card, which is created on November 20, 2026, and activated on December 1, 2026. The new card's expiry date will be November 30, 2029. Since the replacement is issued due to card damage, a new PAN will be generated, while the original anniversary date of March 1, 2025, will remain unchanged.
 
-Since the annual fee for the period from March 5, 2026, to March 31, 2027, has already been paid, no annual fee will be charged upon activation of the replacement card on December 1, 2026. Instead, only the applicable plastic card fee will be charged to the cardholder's account at the end of the day (EOD) on November 20, 2026."
+Since the annual fee for the period from March 5, 2026, to March 31, 2027, has already been paid, no annual fee will be charged upon activation of the replacement card on December 1, 2026. Instead, only the applicable plastic card fee will be charged to the cardholder's account at the end of the day (EOD) on November 20, 2026.",,
 C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","November 30, 2029","December 1, 2026",5,"March 5, 2027","March 5, 2026","March 5, 2026","March 5, 2027","March 5, 2027 to 
-March 4, 2028",,5000,Success,"As long as the card is not activated before Dec1, 2026, no fee will be charged. That's why as per billing cycle day, when March 5, 2027 will come, it will deduct for next upcoming 1 year annual fee."
+March 4, 2028",,5000,Success,"As long as the card is not activated before Dec1, 2026, no fee will be charged. That's why as per billing cycle day, when March 5, 2027 will come, it will deduct for next upcoming 1 year annual fee.",,
 C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","November 30, 2029","December 1, 2026",5,"March 5, 2028","March 5, 2027","March 5, 2027","March 5, 2028","March 5, 2028 to 
-March 4, 2029",,5000,Success,Scheduled
+March 4, 2029",,5000,Success,Scheduled,,
 C001,Platinum,Terminated,Annual Fee,Anniversary,"March 1, 2025","November 30, 2029","December 1, 2026",5,"March 5, 2029","March 5, 2028","March 5, 2028","March 5, 2029","March 5, 2029 to 
-March 4, 2030",,5000,Success,"Nov 30, 2029 is the expiry date that falls In this duration (Mar 2029 to Mar 2030) and the fee will already be deducted . So before expiry, the card holder will get the renew card for expired one. So in this case, anniversary will be same, expiry will be change and on card activation no annula fee will be charged, only the plasic fee will be charged."
-"After card expiry the new card journey is given below. Say for expired card at Nov 30 , 2029, a renewed card has been created on Nov 20, 2029 and the expiry date will be Nov 30, 2032 for 3 years validity.",,,,,,,,,,,,,,,,,
-,,,,,,,,,,,,,,,,,
+March 4, 2030",,5000,Success,"Nov 30, 2029 is the expiry date that falls In this duration (Mar 2029 to Mar 2030) and the fee will already be deducted . So before expiry, the card holder will get the renew card for expired one. So in this case, anniversary will be same, expiry will be change and on card activation no annula fee will be charged, only the plasic fee will be charged.",,
+"After card expiry the new card journey is given below. Say for expired card at Nov 30 , 2029, a renewed card has been created on Nov 20, 2029 and the expiry date will be Nov 30, 2032 for 3 years validity.",,,,,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,,,,
 C001,Platinum,Terminated,Annual Fee,Anniversary,"March 1, 2025","November 30, 2032","December 15, 2029",5,"March 5, 2030","March 5, 2029","March 5, 2029","March 5, 2030","March 5, 2030 to 
-March 4, 2031","A replacement fee of BDT 150 will be deducted from the cardholder’s account at the end of the day (EOD) on November 20, 2029.",5000,Success,"Card EXPIRED, keep the same product, anniversary will be same, expiry & card activation will be changed for renewed card. Until the renewed card has been activated, the annual fee collection will be halted. For new plastic card, a fee will be charged from card holder account."
+March 4, 2031","A replacement fee of BDT 150 will be deducted from the cardholder’s account at the end of the day (EOD) on November 20, 2029.",5000,Success,"Card EXPIRED, keep the same product, anniversary will be same, expiry & card activation will be changed for renewed card. Until the renewed card has been activated, the annual fee collection will be halted. For new plastic card, a fee will be charged from card holder account.",,

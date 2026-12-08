@@ -19,38 +19,14 @@
         </div>
       </div>
       <div class="btn-row">
-        <button class="btn {% if store.source_key == 'workbook' %}is-current{% endif %}"
-                type="submit" name="action" value="sample"
-                title="Load a single card holder's 3 years card journey with different scenarios">
-          Load Single Card Holder Data</button>
-        <button class="btn {% if store.source_key == 'lost' %}is-current{% endif %}"
-                type="submit" name="action" value="samplelost"
-                data-tip="One card holder&rsquo;s journey through a reported loss: two annual fees paid, the card suspended, a new plastic created 20 November 2026 and activated 1 December 2026, then the annual fee resuming on 5 March 2027.">
-          Load Card Lost Scenario</button>
-        <button class="btn {% if store.source_key == 'credit' %}is-current{% endif %}"
-                type="submit" name="action" value="samplecredit"
-                data-tip="One card holder and one scenario, with nothing else on the sheet: the available credit limit has finished.&#10;Three snapshots of the same card - the first fee on activation 15 March 2025, a routine cycle on 5 March 2026, and on 5 March 2027 the annual fee of BDT 5,000 falling due against a credit limit of BDT 500,000 that is already fully drawn.&#10;The fee is force-posted: the outstanding balance goes to BDT 505,000 and the available credit limit to BDT -5,000, which a statement shows as BDT CR 5,000.">
-          Load Credit Limit Scenario</button>
-        <button class="btn {% if store.source_key == 'lostdormant' %}is-current{% endif %}"
-                type="submit" name="action" value="samplelostdormant"
-                data-tip="Two card holders whose cards went wrong after they were activated, and whose annual fee carried on regardless.&#10;C001 activated on 12 April 2025, lost the card two days later and never reported it - so nothing in CMS changed and the fee due 5 March 2026 was taken as scheduled.&#10;C002 activated on the same day and then stopped using the card; with no transactions for months the status went Dormant, and the fee was taken all the same. Dormancy belongs to CASA accounts and the CBS, not really to a credit card.">
-          Load Lost and Dormant Scenario</button>
-        <button class="btn {% if store.source_key == 'policy' %}is-current{% endif %}"
-                type="submit" name="action" value="samplepolicy"
-                data-tip="The two product-level settings, side by side on the same facts: every card holder here was issued a card on 20 March 2025 and activated it on 20 March 2028.&#10;C001 is on Platinum, which counts from the card issuance date and collects every pending year - four years at once, BDT 20,000.&#10;C002 is on Gold, which counts from the first activation date and collects the upcoming year alone - one year.&#10;C003 shows the replacement rule: the new plastic is still in the post on the due date, and the annual fee is collected all the same, on the anniversary the card has always had.">
-          Load Fee Start Policy Scenario</button>
-        <button class="btn {% if store.source_key == 'never' %}is-current{% endif %}"
-                type="submit" name="action" value="samplenever"
-                data-tip="One card holder who is given a card and never activates it, and nothing else on the sheet.&#10;A card&rsquo;s non-transactional fees, the annual fee among them, cannot be charged before activation - so none of the three anniversaries collects anything, the plastic expires on 31 March 2028 having never been used, and the renewed card issued on 15 February 2028 keeps the same PAN and the same 1 March 2025 anniversary, with a new expiry of 28 February 2031.&#10;Every row reads Not Charged, whatever date the engine is run on.">
-          Load Never Activated Scenario</button>
-        <button class="btn {% if store.source_key == 'mixed' %}is-current{% endif %}"
-                type="submit" name="action" value="samplemixed"
-                data-tip="Twelve card holders in every state at once: five on a routine cycle, one awaiting its first fee on activation, two reported lost and suspended, and four terminated - damaged, expired, renewed but not yet activated, and one closed.">
-          Load Mixed Scenario Data</button>
-        <button class="btn {% if store.source_key == 'multi' %}is-current{% endif %}"
-                type="submit" name="action" value="sample12"
-                title="Load several card holders across five products, for a full scheduler run">
-          Load Multiple Card Holder Data</button>
+        {# Each sheet says what is on it: a line naming it, then the business
+           cases it carries, so a reader can tell the sheets apart on a hover. #}
+        {% for set in data_sets %}
+          <button class="btn tip--wide {% if store.source_key == set.key %}is-current{% endif %}"
+                  type="submit" name="action" value="{{ set.action }}"
+                  data-tip="{{ set.title }}&#10;{% for b in set.bullets %}&#8226;&nbsp;{{ b }}{% if not loop.last %}&#10;{% endif %}{% endfor %}">
+            {{ set.label }}</button>
+        {% endfor %}
         <button class="btn {% if last_action == 'reset' %}is-held{% endif %}"
                 type="submit" name="action" value="reset"
                 title="Keep only the first record so the engine can replay the whole scenario">
@@ -63,8 +39,8 @@
   </div>
 
   {% call notes("What this sheet is carrying", (upgrades|length) + (blocked|length)
-                + (over_limit|length), notes_open,
-                "product moves, temporary blocks and credit lines that will not cover the next fee") %}
+                + (over_limit|length) + (states|length), notes_open,
+                "what the engine will do with each card, and what to press to change it") %}
     {% if upgrades %}
       <div class="note">
         {% for up in upgrades %}
@@ -95,6 +71,19 @@
             {% endif %}
             Lift it with <b>Update card status only</b> &rarr; Active, which clears the
             reason.</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if states %}
+      <div class="note">
+        {% for n in states %}
+          <div>{% if n.holder %}<b>{{ n.holder }}</b> &middot; {{ n.product }} {% endif %}
+            {{ n.line }}
+            {% if n.due_iso %}
+              <a href="/engine.html?proc_date={{ n.due_iso }}">Open the engine on {{ n.due }}</a>.
+            {% endif %}
+            {{ n.action }}</div>
         {% endfor %}
       </div>
     {% endif %}
@@ -163,6 +152,8 @@
                       data-activated="{{ card.activated }}" data-expiry="{{ card.expiry }}"
                       data-validity="{{ card.validity }}" data-status="{{ card.status }}"
                       data-billing="{{ card.billing }}"
+                      data-aging-score="{{ card.aging_score }}"
+                      data-aging-status="{{ card.aging_status }}"
                 >{{ card.label }}</option>
             {% endfor %}
           </select>
@@ -226,6 +217,24 @@
         </div>
       </div>
       <div class="row">
+        <div class="field" style="max-width:220px">
+          <label for="aging_score" data-tip="The score the collections side keeps on the card holder. 0 is a card holder in order; it climbs as dues go unpaid.&#10;At {{ hard_block_score }} the card is hard blocked: the next run on or after the due date cancels it - primary basic / plastic card code C - and card fee charging stops.&#10;It is read only while the aging status is not {{ aging_good }}: {{ aging_good }} is the bank&rsquo;s own word that the card holder is in order again, so it lifts the block whatever the score says.">Aging score</label>
+          <input type="number" min="0" max="99" id="aging_score" name="aging_score"
+                 value="">
+          <p class="hint" id="agingNote" style="margin:4px 0 0"></p>
+        </div>
+        <div class="field">
+          <label for="aging_status" data-tip="The classification the card holder is in. {{ aging_good }} is the one that lets a card live; the rest are degrees of trouble.&#10;{{ hard_block_statuses|join(' and ') }} stop a card outright: the system cancels it, plastic card code C, and no fee is charged while it lasts - not the annual fee, and not a fee for the blocking.&#10;When it returns to {{ aging_good }} the block is lifted but the card is not: a replacement plastic card must be issued and activated, and the held annual fee lands on the billing cycle day of that month.">Aging status</label>
+          <select id="aging_status" name="aging_status">
+            <option value="">&mdash; leave as it is</option>
+            {% for name in aging_statuses %}
+              <option value="{{ name }}">{{ name }}</option>
+            {% endfor %}
+          </select>
+          <p class="hint" id="agingStatusNote" style="margin:4px 0 0"></p>
+        </div>
+      </div>
+      <div class="row">
         <div class="field"><label for="created" data-tip="The day the new plastic is issued by the CMS. The replacement fee falls due at end of day on this date, whether or not the holder has activated the card yet.">Created / issued on</label>
           <input type="date" id="created" name="created">
           <p class="hint" id="createdNote" style="margin:4px 0 0"></p></div>
@@ -243,6 +252,9 @@
         <button class="btn" type="submit" name="action" value="billing" formnovalidate
                 data-tip="Changes the billing cycle day on the card holder&rsquo;s request - the day of the anniversary month the annual fee falls on. A fee already scheduled moves to the new day of the same month; the anniversary, the card year and everything counted from them stay exactly where they are.">
           Change billing cycle day</button>
+        <button class="btn" type="submit" name="action" value="aging" formnovalidate
+                data-tip="Writes the aging score and status onto the card, and nothing else. Past {{ hard_block_score }}, or in {{ hard_block_statuses|join(' or ') }}, the next run on or after the due date hard blocks the card: the system cancels it, plastic card code {{ 'C' }}, and card fee charging stops with no amount taken. Set it back to {{ aging_good }} and the block lifts - then record a replacement plastic and activate it to put the card back in use.">
+          Update aging</button>
         <button class="btn" type="submit" name="action" value="status" formnovalidate
                 data-tip="Move the card between states without issuing a plastic - lost marked to Active, Active to Terminated, Active to Suspended on a temporary block, and back again. Give a Reason for action with a blocking status and it is recorded against the card; moving back to Active clears it. The schedule list, the engine and the deduction list all read the new state on the next run.">
           Update card status only</button>
@@ -565,6 +577,36 @@
           + " from creation, to the end of that month.";
       }
 
+      /* The aging opens on the card's own, and the note says what the bank's
+         rule makes of it - nothing, or a hard block on the next run. */
+      var agingScore = document.getElementById("aging_score");
+      var agingStatus = document.getElementById("aging_status");
+      var agingNote = document.getElementById("agingNote");
+      var agingStatusNote = document.getElementById("agingStatusNote");
+      var HARD_SCORE = {{ hard_block_score }};
+      var HARD_STATUSES = {{ hard_block_statuses|tojson }};
+      var AGING_GOOD = {{ aging_good|tojson }};
+
+      function describeAging() {
+        if (!agingScore || !agingNote) return;
+        var score = parseInt(agingScore.value, 10);
+        var status = agingStatus ? agingStatus.value : "";
+        var good = status && status.toLowerCase() === AGING_GOOD.toLowerCase();
+        var byScore = !good && !isNaN(score) && score >= HARD_SCORE;
+        var byStatus = !good && HARD_STATUSES.indexOf(status) !== -1;
+        agingNote.textContent = isNaN(score)
+          ? "No score on this card. " + HARD_SCORE + " hard blocks it."
+          : (byScore ? "At or past " + HARD_SCORE + " — a hard block."
+                     : "Below " + HARD_SCORE + ", so the score alone does not stop the fee.");
+        if (!agingStatusNote) return;
+        agingStatusNote.textContent = (byScore || byStatus)
+          ? "Hard block: the next run on or after the due date cancels the card, code C, "
+            + "and fee charging stops."
+          : (good ? "In order. A card cancelled on a hard block needs a replacement "
+                    + "plastic before it can be used again."
+                  : "Nothing stops the fee at this aging.");
+      }
+
       /* The billing cycle day opens on the card's own, so submitting without
          touching it changes nothing; the note says what a change would move. */
       function describeBilling() {
@@ -583,6 +625,15 @@
         var opt = pick.options[pick.selectedIndex];
         if (!opt) return;
         if (billingDay) { billingDay.value = opt.getAttribute("data-billing") || ""; }
+        if (agingScore) { agingScore.value = opt.getAttribute("data-aging-score") || ""; }
+        if (agingStatus) {
+          agingStatus.value = "";
+          var now = opt.getAttribute("data-aging-status") || "";
+          for (var k = 0; k < agingStatus.options.length; k += 1) {
+            if (agingStatus.options[k].value === now) { agingStatus.selectedIndex = k; break; }
+          }
+        }
+        describeAging();
         created.value = opt.getAttribute("data-created") || "";
         activated.value = opt.getAttribute("data-activated") || "";
         expiry.value = opt.getAttribute("data-expiry") || "";
@@ -605,6 +656,8 @@
       status.addEventListener("change", describeStatus);
       describeCancel();
       if (billingDay) { billingDay.addEventListener("input", describeBilling); }
+      if (agingScore) { agingScore.addEventListener("input", describeAging); }
+      if (agingStatus) { agingStatus.addEventListener("change", describeAging); }
       blockReason.addEventListener("change", describeBlock);
       describeBlock();
       created.addEventListener("change", deriveExpiry);
