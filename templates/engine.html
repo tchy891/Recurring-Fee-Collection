@@ -150,6 +150,11 @@
            {{ item.row.get("Fee Type", "") }}</b>
         &nbsp;<span class="pill {{ kind }}">{{ ev.decision.value }}</span>
         &nbsp;<span class="pill {{ item.sc.kind }}" title="{{ item.sc.meaning }}">{{ item.sc.label }}</span>
+        {% if item.forced %}
+          &nbsp;<span class="pill fail tip" tabindex="0"
+                data-tip="The available credit limit was finished, so the fee is force-posted: it is charged even though the credit limit is fully utilised.&#10;Outstanding goes to {{ cfg.fee.currency }} {{ item.outstanding|money }} against a limit of {{ cfg.fee.currency }} {{ item.credit_limit|money }}, so the available credit limit becomes {{ cfg.fee.currency }} {{ item.available|money }} &mdash; the account is over its limit by that much (BDT CR)."
+                >Force-posted &middot; available {{ cfg.fee.currency }} {{ item.available|money }}</span>
+        {% endif %}
         {% if item.refund %}
           &nbsp;<span class="pill note tip" tabindex="0"
                 data-tip="{{ item.sc.label }}: the unused months of this card&rsquo;s {{ item.upgraded_from }} year, paid back to the card holder at end of day before the {{ item.row.get('Product', '') }} annual fee is deducted. An upgrade and a downgrade settle in that same order.&#10;{{ cfg.fee.currency }} {{ item.refund|money }} back, then {{ cfg.fee.currency }} {{ item.breakdown.amount|money if item.breakdown else '0.00' }} out &mdash; net {{ cfg.fee.currency }} {{ item.net|money }} out of the account."
@@ -177,6 +182,13 @@
               <div class="value">&minus; {{ item.refund|money }}</div></div>
             <div class="metric"><div class="label">Net out of the account</div>
               <div class="value">{{ item.net|money }}</div></div>
+          {% endif %}
+          {% if item.available is not none %}
+            <div class="metric"><div class="label">Outstanding after</div>
+              <div class="value">{{ item.outstanding|money }}</div></div>
+            <div class="metric"><div class="label">Available credit limit</div>
+              <div class="value {% if item.forced %}is-over{% endif %}"
+                   >{{ item.available|money }}</div></div>
           {% endif %}
         </div>
       {% endif %}

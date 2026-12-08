@@ -21,6 +21,8 @@ SAMPLE_SCHEDULE = os.path.join(DATA_DIR, "Card Holders Fee Schedule.csv")
 SAMPLE_DEDUCTION = os.path.join(DATA_DIR, "Card Holder Fee Deduction.csv")
 SAMPLE_MULTI = os.path.join(DATA_DIR, "Card Holders Fee Schedule - 15 Holders.csv")
 SAMPLE_LOST = os.path.join(DATA_DIR, "Card Holders Fee Schedule - Card Lost.csv")
+SAMPLE_CREDIT = os.path.join(DATA_DIR,
+                             "Card Holders Fee Schedule - Credit Limit.csv")
 SAMPLE_MIXED = os.path.join(DATA_DIR,
                             "Card Holders Fee Schedule - Mixed 12 Holders.csv")
 
@@ -203,6 +205,22 @@ class DataStore:
                    reference_deductions=[],
                    source_name="Card Holders Fee Schedule - Card Lost.csv (sample)",
                    source_key="lost",
+                   baseline=[dict(r) for r in schedule])
+
+    @classmethod
+    def from_credit_sample(cls) -> "DataStore":
+        """One card holder, one scenario: the available credit limit has finished.
+
+        Three snapshots of the same card and nothing else - no replacement, no
+        renewal, no temporary block, no product move - so the force-post can be
+        followed on its own.
+        """
+        schedule, notes = load_sample(SAMPLE_CREDIT, S.SCHEDULE_COLUMNS)
+        stamp_today(schedule)
+        return cls(schedule=schedule, deductions=[], schedule_notes=notes,
+                   reference_deductions=[],
+                   source_name="Card Holders Fee Schedule - Credit Limit.csv (sample)",
+                   source_key="credit",
                    baseline=[dict(r) for r in schedule])
 
     @classmethod

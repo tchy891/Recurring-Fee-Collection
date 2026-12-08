@@ -332,6 +332,25 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--surface-2);
 .panel{background:var(--surface);border:1px solid var(--line);
   border-radius:13px;padding:18px 20px;margin-bottom:18px}
 
+/* a block of notes, folded away until it is asked for */
+.notes{border:1px solid var(--line);border-radius:13px;background:var(--surface);
+  margin:0 0 16px}
+.notes__head{cursor:pointer;display:flex;align-items:center;gap:10px;
+  padding:11px 15px;font-size:13px;color:var(--text-soft);list-style:none}
+.notes__head::-webkit-details-marker{display:none}
+.notes__head:hover{color:var(--accent)}
+.notes__head b{font-weight:700;color:var(--text)}
+.notes__caret{display:inline-block;color:var(--accent);font-size:11px;
+  transition:transform .14s ease}
+.notes[open] .notes__caret{transform:rotate(90deg)}
+.notes__chip{display:inline-flex;align-items:center;justify-content:center;
+  min-width:22px;height:20px;padding:0 7px;border-radius:999px;
+  background:var(--accent-fill);color:var(--on-accent);font-size:11.5px;font-weight:800}
+.notes__hint{color:var(--muted);font-size:12.3px}
+.notes__body{padding:2px 15px 13px}
+.notes__body .note:last-child{margin-bottom:0}
+@media (prefers-reduced-motion:reduce){.notes__caret{transition:none}}
+
 .note{border-left:3px solid var(--chip);background:var(--chip-bg);
   padding:11px 14px;border-radius:0 8px 8px 0;margin-bottom:10px;
   font-size:13.3px;line-height:1.6;color:var(--text-soft)}
@@ -450,6 +469,13 @@ input.readonly:focus{outline:none}
    note is drawn in a fixed layer on <body>, not as a child of the value, so a
    scrolling table never clips it. */
 .tip{cursor:help;border-bottom:1px dashed var(--line-hover)}
+/* A note kept to a single line: cut with an ellipsis where it will not fit,
+   and read in full on the hover. */
+.oneline{
+  display:block;max-width:100%;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;border-bottom:0;cursor:help;
+}
+.oneline:hover{color:var(--accent)}
 .tip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .tiplayer{
   position:fixed;left:0;top:0;z-index:9999;max-width:280px;
@@ -553,6 +579,10 @@ tbody tr:last-child td{border-bottom:none}
 /* the card-level dates a card event turns on: a replacement, a lost card
    replaced, a renewal, a product upgrade or downgrade, a temporary block */
 .cell-flag{color:var(--bad);font-weight:800}
+/* a credit line that has gone negative: the fee was force-posted over a limit
+   that was already used up, so the account is over its limit by that much */
+.cell-over{color:var(--bad);font-weight:800}
+.value.is-over{color:var(--bad)}
 
 .tag-fee{
   display:inline-block;margin-left:7px;padding:1px 7px;border-radius:999px;
@@ -840,3 +870,47 @@ body.gate{
   .gate__sub{margin-bottom:18px}
   .gate__points{gap:11px}
 }
+
+
+/* ------------------------------------------------- graphical representation
+   The chart roles, so light and dark are each chosen rather than flipped.
+   Categorical slots 1 and 2 are a validated pair: worst adjacent CVD deltaE 26.6
+   light / 27.5 dark, normal vision 35.2 / 33.3. Slot 2 sits under 3:1 on the
+   white surface, so every bar carries a visible value label and each chart
+   has a table view - the relief the contrast check asks for. */
+.viz{
+  --viz-track:var(--surface-3);
+  --viz-1:#257de0;
+  --viz-2:#f47230;
+  --viz-on:#FFFFFF;
+}
+[data-theme="dark"] .viz{
+  --viz-track:var(--surface-2);
+  --viz-1:#338ced;
+  --viz-2:#e76624;
+  --viz-on:#14101F;
+}
+.viz__svg{display:block;width:100%;height:auto;overflow:visible}
+.viz__svg--split{height:54px}
+.viz__name{fill:var(--text-soft);font:600 13px var(--font);dominant-baseline:middle}
+.viz__value{fill:var(--text);font:800 13px var(--font);font-variant-numeric:tabular-nums}
+.viz__on{fill:var(--viz-on);font:800 13px var(--font);font-variant-numeric:tabular-nums}
+.viz__track{fill:var(--viz-track)}
+.viz__bar{transition:opacity .12s ease}
+.viz__bar:hover{opacity:.82;cursor:default}
+.viz__bar--one{fill:var(--accent-fill)}
+[data-theme="dark"] .viz__bar--one{fill:var(--accent)}
+.viz__bar--1{fill:var(--viz-1)}
+.viz__bar--2{fill:var(--viz-2)}
+.viz__legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 12px}
+.viz__key{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;
+  color:var(--text-soft);font-weight:600}
+.viz__key--note{color:var(--muted);font-weight:500}
+.viz__swatch{width:12px;height:12px;border-radius:3px;display:inline-block}
+.viz__swatch--1{background:var(--viz-1)}
+.viz__swatch--2{background:var(--viz-2)}
+.viz__table{margin-top:14px}
+.viz__table>summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--accent)}
+.viz__table .table-wrap{margin-top:10px}
+.viz__table th{position:static;box-shadow:none;border-bottom:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){.viz__bar{transition:none}}

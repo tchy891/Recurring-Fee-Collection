@@ -195,7 +195,7 @@
      grid: [["Formula", "net = gross &times; payable%"], ["Year comes from", "The card's anniversary date"]]},
     {n: "Step 5", h: "Request the deduction",
      what: "Asking TMS for the net amount.",
-     body: "TMS is asked to take the <b>net</b> charge from the cardholder's account. Nothing downstream happens unless it succeeds: on a decline the schedule is left exactly as it was, so the next run tries again. On a <b>product upgrade or downgrade</b> two things move at this same end of day, in order: the unused months of the old product's year go back to the account <b>first</b>, and only then is the new product's annual fee taken. The direction makes no difference to the order, only to the two amounts.",
+     body: "TMS is asked to take the <b>net</b> charge from the cardholder's account. The charge is posted to the card account, so it meets the <b>credit line</b>: where the available credit limit is finished the fee is <b>force-posted</b> &mdash; charged anyway, taking the outstanding past the limit and the available credit limit negative by the amount the account is over by. Nothing downstream happens unless it succeeds: on a decline the schedule is left exactly as it was, so the next run tries again. On a <b>product upgrade or downgrade</b> two things move at this same end of day, in order: the unused months of the old product's year go back to the account <b>first</b>, and only then is the new product's annual fee taken. The direction makes no difference to the order, only to the two amounts.",
      grid: [["Sends", "The net charge"], ["On failure", "Nothing is recorded or advanced"]]},
     {n: "Step 6", h: "Record the collection",
      what: "Writing the history row.",

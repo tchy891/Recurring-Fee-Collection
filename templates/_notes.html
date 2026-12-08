@@ -1,0 +1,20 @@
+{#
+  A block of notes a sheet or a run is carrying.
+
+  Collapsed when a page is landed on, so the page opens on its own content, and
+  opened the moment a data set is loaded - that is when the notes are the news.
+  Plain <details>, so the reader can close it again whenever they like.
+#}
+{% macro notes(label, count, open=False, hint="") %}
+  {% if count %}
+    <details class="notes"{% if open %} open{% endif %}>
+      <summary class="notes__head">
+        <span class="notes__caret" aria-hidden="true">&#9656;</span>
+        <span class="notes__chip">{{ count }}</span>
+        <b>{{ label }}</b>
+        {% if hint %}<span class="notes__hint">{{ hint }}</span>{% endif %}
+      </summary>
+      <div class="notes__body">{{ caller() }}</div>
+    </details>
+  {% endif %}
+{% endmacro %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_notes.html" import notes %}
 {% block title %}Card Holders Fee Schedule &middot; Annual Fee Recurring Engine{% endblock %}
 {% block page_title %}CARD HOLDERS FEE SCHEDULE{% endblock %}
 {% block crumb %}Upload &rarr; Review &rarr; Process{% endblock %}
@@ -26,6 +27,10 @@
                 type="submit" name="action" value="samplelost"
                 data-tip="One card holder&rsquo;s journey through a reported loss: two annual fees paid, the card suspended, a new plastic created 20 November 2026 and activated 1 December 2026, then the annual fee resuming on 5 March 2027.">
           Load Card Lost Scenario</button>
+        <button class="btn {% if store.source_key == 'credit' %}is-current{% endif %}"
+                type="submit" name="action" value="samplecredit"
+                data-tip="One card holder and one scenario, with nothing else on the sheet: the available credit limit has finished.&#10;Three snapshots of the same card - the first fee on activation 15 March 2025, a routine cycle on 5 March 2026, and on 5 March 2027 the annual fee of BDT 5,000 falling due against a credit limit of BDT 500,000 that is already fully drawn.&#10;The fee is force-posted: the outstanding balance goes to BDT 505,000 and the available credit limit to BDT -5,000, which a statement shows as BDT CR 5,000.">
+          Load Credit Limit Scenario</button>
         <button class="btn {% if store.source_key == 'mixed' %}is-current{% endif %}"
                 type="submit" name="action" value="samplemixed"
                 data-tip="Twelve card holders in every state at once: five on a routine cycle, one awaiting its first fee on activation, two reported lost and suspended, and four terminated - damaged, expired, renewed but not yet activated, and one closed.">
@@ -45,39 +50,62 @@
        {{ rows|length }} rows &middot; {{ columns|length }} columns</p>
   </div>
 
-  {% if upgrades %}
-    <div class="note">
-      {% for up in upgrades %}
-        <div><b>{{ up.holder }}</b> carries {{ up.a }}:
-          {{ up.from }} &rarr; {{ up.to }}, asked for {{ up.requested }}. It settles at
-          end of day on <b>{{ up.due }}</b> &mdash; the unused months of the
-          {{ up.from }} year are refunded first, then the {{ up.to }} annual fee is
-          deducted, whichever way the move went.
-          <a href="/engine.html?proc_date={{ up.due_iso }}">Open the engine on
-          {{ up.due }}</a> to see it before it is taken.</div>
-      {% endfor %}
-    </div>
-  {% endif %}
+  {% call notes("What this sheet is carrying", (upgrades|length) + (blocked|length)
+                + (over_limit|length), notes_open,
+                "product moves, temporary blocks and credit lines that will not cover the next fee") %}
+    {% if upgrades %}
+      <div class="note">
+        {% for up in upgrades %}
+          <div><b>{{ up.holder }}</b> carries {{ up.a }}:
+            {{ up.from }} &rarr; {{ up.to }}, asked for {{ up.requested }}. It settles at
+            end of day on <b>{{ up.due }}</b> &mdash; the unused months of the
+            {{ up.from }} year are refunded first, then the {{ up.to }} annual fee is
+            deducted, whichever way the move went.
+            <a href="/engine.html?proc_date={{ up.due_iso }}">Open the engine on
+            {{ up.due }}</a> to see it before it is taken.</div>
+        {% endfor %}
+      </div>
+    {% endif %}
 
-  {% if blocked %}
-    <div class="note">
-      {% for b in blocked %}
-        <div><b>{{ b.holder }}</b> &middot; {{ b.product }} is on a temporary block &mdash;
-          <b>{{ b.status }}</b>. Reason for action: {{ b.reason }}.
-          {% if b.halts %}
-            This bank&rsquo;s rule holds the annual fee while a card is off, so the next
-            due date stays at {{ b.due }} and the years that fall due meanwhile are
-            collected together when it is lifted.
-          {% else %}
-            The card cannot transact, but the card holder relationship stands, so the
-            annual fee is still deducted on schedule on
-            <a href="/engine.html?proc_date={{ b.due_iso }}"><b>{{ b.due }}</b></a>.
-          {% endif %}
-          Lift it with <b>Update card status only</b> &rarr; Active, which clears the
-          reason.</div>
-      {% endfor %}
-    </div>
-  {% endif %}
+    {% if blocked %}
+      <div class="note">
+        {% for b in blocked %}
+          <div><b>{{ b.holder }}</b> &middot; {{ b.product }} is on a temporary block &mdash;
+            <b>{{ b.status }}</b>. Reason for action: {{ b.reason }}.
+            {% if b.halts %}
+              This bank&rsquo;s rule holds the annual fee while a card is off, so the next
+              due date stays at {{ b.due }} and the years that fall due meanwhile are
+              collected together when it is lifted.
+            {% else %}
+              The card cannot transact, but the card holder relationship stands, so the
+              annual fee is still deducted on schedule on
+              <a href="/engine.html?proc_date={{ b.due_iso }}"><b>{{ b.due }}</b></a>.
+            {% endif %}
+            Lift it with <b>Update card status only</b> &rarr; Active, which clears the
+            reason.</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if over_limit %}
+      <div class="note">
+        {% for c in over_limit %}
+          <div><b>{{ c.holder }}</b> &middot; {{ c.product }} has no credit limit left:
+            limit {{ currency }} {{ c.limit|money }}, outstanding {{ currency }}
+            {{ c.outstanding|money }}, available {{ currency }} {{ c.available|money }}.
+            The {{ currency }} {{ c.fee|money }} annual fee falls due on
+            <a href="/engine.html?proc_date={{ c.due_iso }}"><b>{{ c.due }}</b></a>{% if c.refund %}
+            &mdash; {{ currency }} {{ c.refund|money }} of it comes back first on the product
+            move, so {{ currency }} {{ c.posted|money }} reaches the account{% endif %}{% if c.forced %},
+            and is <b>force-posted</b>: it is charged anyway, so the available credit limit
+            becomes {{ currency }} {{ c.after|money }} &mdash; the account over its limit by
+            {{ currency }} {{ c.over_by|money }} (BDT CR {{ c.over_by|money }}).
+            {% else %}, and this bank declines rather than force-posts, so nothing is
+            collected and the charge falls due again on the next run.{% endif %}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endcall %}
 
   <div class="table-wrap">
     <table>
@@ -495,8 +523,8 @@
     })();
   </script>
 
-  {% if store.schedule_notes %}
-    <h3>Scenario notes carried in the sheet</h3>
+  {% call notes("Scenario notes carried in the sheet", store.schedule_notes|length,
+                notes_open, "the business cases this sheet was built to show") %}
     {% for note in store.schedule_notes %}<div class="note">{{ note }}</div>{% endfor %}
-  {% endif %}
+  {% endcall %}
 {% endblock %}

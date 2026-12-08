@@ -33,6 +33,13 @@ UPGRADE_DATE = "Product Upgrade date"
 # annual fee still goes out.
 BLOCK_REASON = "Block/Suspension Reason"
 
+# What the card account can carry, and what it is already carrying. Blank on a
+# sheet that does not track the credit line, and then nothing here applies.
+# On a deduction record these read as they stand *after* the posting: that is
+# what the fee did to the account.
+CREDIT_LIMIT = "Total Credit Limit"
+OUTSTANDING = "Purchase Outstanding"
+
 # REPLACEMENT carries the creation / personalisation date of a new plastic, so
 # the scheduler knows when a replacement fee falls due. The anniversary date
 # never moves when a card is replaced.
@@ -40,6 +47,7 @@ SCHEDULE_COLUMNS = [
     CARD_HOLDER, PRODUCT, CARD_STATUS, FEE_TYPE, TRIGGER, ANNIVERSARY, EXPIRY,
     ACTIVATION, BILLING_DAY, NEXT_DUE, LAST_DUE, LAST_CHARGED, TODAY, COVER_1,
     REPLACEMENT, UPGRADE_FROM, UPGRADE_DATE, BLOCK_REASON,
+    CREDIT_LIMIT, OUTSTANDING,
 ]
 
 # --- Card Holder Fee Deduction: the schedule columns plus the outcome --------
@@ -51,13 +59,18 @@ PLASTIC_FEE = "Replacement fee"
 # What a product upgrade reverses: the unused share of the old product's fee,
 # paid back at the same end of day, before the new product's fee is taken.
 REFUND = "Refund/Reversal"
+# The credit line left once the fee has been posted: the limit less everything
+# outstanding against it. It goes negative when the fee was force-posted over a
+# limit that was already used up - BDT -5,000.00, which the statement shows as
+# BDT CR 5,000.00, the amount the account is over its limit by.
+AVAILABLE = "Available Credit Limit"
 FEE_STATUS = "Fee/Charged Status"
 REMARKS = "Reason/Remarks"
 
 # The status a row carries while its annual fee has not been charged.
 STATUS_PENDING = "Pending"
 
-DEDUCTION_COLUMNS = SCHEDULE_COLUMNS + [BANK_FEE, PLASTIC_FEE, REFUND,
+DEDUCTION_COLUMNS = SCHEDULE_COLUMNS + [BANK_FEE, PLASTIC_FEE, REFUND, AVAILABLE,
                                        FEE_STATUS, REMARKS]
 
 # What a table header shows. The stored key keeps the sheet's own wording, so
@@ -73,6 +86,9 @@ SHORT_LABELS = {
     UPGRADE_FROM: "Upgraded from",
     UPGRADE_DATE: "Upgrade Date",
     BLOCK_REASON: "Block Reason",
+    CREDIT_LIMIT: "Credit Limit",
+    OUTSTANDING: "Outstanding",
+    AVAILABLE: "Available Limit",
 }
 
 
@@ -149,6 +165,18 @@ _ALIASES = {
     "suspension reason": BLOCK_REASON,
     "reason for action": BLOCK_REASON,
     "card block reason": BLOCK_REASON,
+    "total credit limit": CREDIT_LIMIT,
+    "credit limit": CREDIT_LIMIT,
+    "purchase outstanding": OUTSTANDING,
+    "outstanding": OUTSTANDING,
+    "total outstanding balance": OUTSTANDING,
+    "available credit limit": AVAILABLE,
+    "available limit": AVAILABLE,
+    # the sheet's newer headings for columns that already exist
+    "last collection date": LAST_CHARGED,
+    "current due date/ simulate today": TODAY,
+    "current due date/simulate today": TODAY,
+    "simulate today": TODAY,
 }
 
 

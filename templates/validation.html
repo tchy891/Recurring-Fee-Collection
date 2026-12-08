@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_notes.html" import notes %}
 {% block title %}Validation &middot; Annual Fee Recurring Engine{% endblock %}
 {% block page_title %}VALIDATION{% endblock %}
 {% block crumb %}Replay &rarr; Compare &rarr; Report{% endblock %}
@@ -53,13 +54,13 @@
     </div>
   {% endfor %}
 
-  {% if report.open_questions %}
-    <h3>Open question for the business</h3>
+  {% call notes("Open question for the business", report.open_questions|length,
+                notes_open, "fields the workbook states no rule for") %}
     {% for column, instances in report.open_questions %}
       <div class="note"><b>{{ column }}</b> &mdash; the sample fills this in for the early cycles
         and leaves it blank for the last {{ instances|length }}. No rule in the workbook explains
         when it stops, so the engine fills it in consistently (charge date to the end of the
         anniversary month). Confirm the intended rule.</div>
     {% endfor %}
-  {% endif %}
+  {% endcall %}
 {% endblock %}

@@ -67,21 +67,34 @@ company's own TLS and access controls rather than a public tunnel.
 | `rfc/engine.py` | The recurring fee engine |
 | `rfc/validation.py` | Replays the scenario and compares with the reference sheet |
 | `rfc/store.py` | CSV/Excel loading, saving and the in-session store |
-| `data/` | The sample workbook as both `.csv` and `.xlsx` |
+| `data/` | The sample sheets, each as both `.csv` and `.xlsx` |
 
 UI, fee calculation, the engine and the deduction records are kept in separate
 modules; nothing in `rfc/` imports Streamlit.
 
 ## Screens
 
-- **Dashboard** — counts, total collected, next action, and the scenario notes
-  carried in the source sheet.
-- **Card Holders Fee Schedule** — upload CSV or Excel, or work from the sample.
-  All 14 source columns, in the source order. Download, or reset to the opening
-  record so the engine can replay the timeline.
-- **Card Holder Fee Deduction** — the 18-column deduction table, populated
+- **Graphical Representation** — what the engine has actually collected, drawn:
+  records by scenario, collected by scenario split into the annual fee and the
+  plastic card fee, and the whole split by fee type. Every figure is read off
+  the deduction records; nothing is modelled. Each chart carries a table view
+  and hover figures, and the two-series chart a legend.
+- **Card Holders Fee Schedule** — upload CSV or Excel, or work from one of the
+  five sample sheets. All 20 source columns, in the source order. Download, or
+  reset to the opening record so the engine can replay the timeline.
+- **Card Holder Fee Deduction** — the 26-column deduction table, populated
   automatically after each successful deduction. The reference sheet shipped with
   the workbook is viewable alongside it.
+
+### The sample sheets
+
+| Sheet | What is on it |
+| --- | --- |
+| **Single Card Holder** | The supplied workbook: one card through activation, a damaged card replaced, a renewal after expiry, a product upgrade and a downgrade, a temporary block, and a credit line that has run out. The Validation page compares against this one. |
+| **Card Lost** | The same card holder through a reported loss, then the same later scenarios. |
+| **Credit Limit** | One card holder, one row, one calculation: the available credit limit has finished and the annual fee is force-posted. Nothing else is on the sheet. |
+| **Mixed 12 Holders** | Twelve cards in every state at once - running, lost, terminated, blocked, moving product - each priced from its own product profile. |
+| **Multiple Card Holders** | Fifteen cards across all five products, for a full scheduler run. |
 - **Recurring Fee Engine** — pick a processing date and run. Every record shows
   its decision and the flow steps it went through.
 - **Configuration** — the stores the calculation reads.
@@ -163,7 +176,28 @@ else is assumed.
    due date stands still, and every year that falls due meanwhile is collected
    together on the first run after it is back in force. The Aging System does
    the same for named statuses only.
-9. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
+9. **When the available credit limit has finished, the fee is force-posted.**
+   The annual fee is posted to the card account like any other charge, so it
+   meets the credit line: **Total Credit Limit** less **Purchase Outstanding**
+   is what is available. Where the fee does not fit, the system charges it
+   anyway - the outstanding balance goes past the limit and the available
+   credit limit turns negative by exactly the amount the account is now over by.
+   *(Limit BDT 500,000, outstanding BDT 500,000, available BDT 0. On 5 Mar 2027
+   the BDT 5,000 annual fee falls due; it is force-posted, so the outstanding
+   becomes BDT 505,000 against a limit of BDT 500,000 and the available credit
+   limit reads BDT -5,000.00 - shown on a statement as BDT CR 5,000.00.)*
+   What reaches the account is the **net** of the night: a product move pays its
+   unused months back first, so only the difference is posted. A plastic card
+   fee meets the same line and is force-posted the same way. The deduction
+   record carries **Available Credit Limit** as it stands after the posting, and
+   a negative figure is shown in red.
+   A sheet that carries no credit limit is untouched by any of this.
+   Switch **force-post the fee when the available credit limit is finished** off
+   in Configuration and the charge is declined instead: nothing is posted, the
+   next due date does not move, and the fee falls due again on the next run -
+   the same road a TMS decline takes, and the record says which of the two it
+   was.
+10. **Fee amount** comes from Fee/Charge Configuration and Product Configuration.
    Defaults: Platinum annual fee BDT 5,000.00, VAT off, and the waiver schedule
    on - year 1 free, year 2 pays 20%, year 3 50%, year 4 the full amount.
 
@@ -188,13 +222,16 @@ Card Status, Expiry date and Activation Date differ on later rows because those
 change through CMS events (damage replacement, renewal), not through the fee
 engine. The Validation screen reports them separately for that reason.
 
-The schedule is 18 columns and the deduction table 23. A sheet that carries extra
+The schedule is 20 columns and the deduction table 26. A sheet that carries extra
 columns loads fine; anything outside those sets is ignored. The last two schedule
 columns - **Upgraded from Product** and **Product Upgrade date** - are blank on an
 ordinary row and carry a product move - upgrade or downgrade - until the night it
 settles; the deduction table adds **Refund/Reversal** for the money that goes back
 on it. **Block/Suspension Reason** is blank on an ordinary row too, and names the
-case that put a card on a temporary block until it is lifted.
+case that put a card on a temporary block until it is lifted. **Total Credit
+Limit** and **Purchase Outstanding** carry the card account's credit line, and
+the deduction table adds **Available Credit Limit** for what is left of it once
+the fee has been posted.
 
 ## Known gaps, needing a rule before they are built
 

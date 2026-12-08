@@ -28,6 +28,17 @@
                  {% if cfg.fee.vat_enabled %}checked{% endif %}>
           <label for="vat_enabled">Apply VAT</label>
         </div>
+        <div class="check">
+          <input type="checkbox" id="force_post_over_limit" name="force_post_over_limit"
+                 {% if cfg.fee.force_post_over_limit %}checked{% endif %}>
+          <label for="force_post_over_limit">Force-post the fee when the available credit
+            limit is finished. The fee is charged even though the credit limit is fully
+            utilised, so the outstanding balance goes past the limit and the available
+            credit limit turns negative by the amount the account is over by &mdash;
+            BDT &minus;5,000.00, which a statement shows as BDT CR 5,000.00. With this
+            off the deduction is declined instead: nothing is posted, the next due date
+            does not move, and the charge falls due again on the next run.</label>
+        </div>
         <div class="row">
           <div class="field"><label for="vat_rate">VAT rate (%)</label>
             <input type="number" step="0.5" id="vat_rate" name="vat_rate"
@@ -187,7 +198,8 @@
         {% endfor %}
       </div>
 
-      <p class="page-sub" style="margin:10px 0 0">The year figures are the share of the fee the
+      <p class="page-sub oneline tip--full" style="margin:10px 0 0" tabindex="0"
+         data-tip="The year figures are the share of the fee the customer pays in each year of the card's life, taken from the card's own anniversary date - so 0 means that year is free. The VAT rate is one figure for everyone, set on the left; each product chooses only whether VAT applies and how. These take effect the moment Per-product pricing is on.">The year figures are the share of the fee the
          customer pays in each year of the card&rsquo;s life, taken from the card&rsquo;s own
          anniversary date &mdash; so 0 means that year is free. The VAT <b>rate</b> is one
          figure for everyone, set on the left; each product chooses only whether VAT applies

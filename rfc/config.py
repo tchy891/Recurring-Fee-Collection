@@ -22,6 +22,18 @@ class FeeChargeConfig:
     vat_rate: float = 0.15
     vat_mode: str = "exclusive"      # "exclusive" | "inclusive"
 
+    # What happens when the annual fee falls due on a card whose credit line is
+    # already used up. The business force-posts it: the fee is charged even
+    # though there is no available credit limit left, so the outstanding
+    # balance goes past the limit and the available credit limit goes negative
+    # by the amount the account is over by - BDT -5,000.00, shown on a
+    # statement as BDT CR 5,000.00.
+    #
+    # Switch it off and the deduction is declined instead: nothing is posted,
+    # the next due date does not move, and the charge falls due again on the
+    # next run - the same path a TMS decline takes.
+    force_post_over_limit: bool = True
+
 
 @dataclass
 class ProductConfig:

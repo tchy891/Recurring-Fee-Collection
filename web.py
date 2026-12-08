@@ -22,7 +22,7 @@ from rfc import auth                                          # noqa: E402
 from rfc import scenario as scenario_mod                      # noqa: E402
 from rfc import schema as S                                   # noqa: E402
 from rfc import store as store_mod                            # noqa: E402
-from rfc.calculator import calculate                          # noqa: E402
+from rfc.calculator import calculate, max_waiver_year         # noqa: E402
 from rfc import config as config_mod                          # noqa: E402
 from rfc.config import default_config                         # noqa: E402
 from rfc.dateutils import (add_years, billing_on_or_after,  # noqa: E402
@@ -231,6 +231,131 @@ def _blocked_cards(store, cfg=None) -> list:
             "due_iso": due.isoformat() if due else "",
             # whether the bank's rule lets the fee through while it lasts
             "halts": bool(cfg is not None and cfg.aging.status_stops_fee),
+        })
+    return out
+
+
+# --- the graphical representation -------------------------------------------
+# Everything on that page is read off the deduction records the engine has
+# actually written: how many of each scenario, and what each of them collected
+# in annual fees and in plastic card fees. The bars are drawn in user units on
+# a 1000-wide viewBox, so the geometry is worked out here and the template only
+# places what it is given.
+GRAPH_BAR_SPAN = 560.0          # how wide the longest bar may be, leaving room
+                                # for its value label beside it on the 1000 grid
+
+
+def _graph_data(store, cfg):
+    """Counts and money per scenario, with the bar geometry already worked out."""
+    buckets, order = {}, []
+    for rec in store.deductions:
+        sc = scenario_mod.from_row(rec, cfg)
+        if sc.label not in buckets:
+            buckets[sc.label] = {"label": sc.label, "kind": sc.kind, "count": 0,
+                                 "bank": 0.0, "plastic": 0.0, "refund": 0.0,
+                                 "failed": 0}
+            order.append(sc.label)
+        bucket = buckets[sc.label]
+        bucket["count"] += 1
+        if str(rec.get(S.FEE_STATUS, "")).strip().lower() == "failed":
+            bucket["failed"] += 1
+            continue
+        bucket["bank"] += _amount(rec, S.BANK_FEE)
+        bucket["plastic"] += _amount(rec, S.PLASTIC_FEE)
+        bucket["refund"] += _amount(rec, S.REFUND)
+
+    for bucket in buckets.values():
+        for key in ("bank", "plastic", "refund"):
+            bucket[key] = round(bucket[key], 2)
+        bucket["total"] = round(bucket["bank"] + bucket["plastic"], 2)
+
+    counts = sorted(buckets.values(), key=lambda b: (-b["count"], b["label"]))
+    money = sorted((b for b in buckets.values() if b["total"]),
+                   key=lambda b: -b["total"])
+
+    top_count = max([b["count"] for b in counts], default=0)
+    for bucket in counts:
+        bucket["count_w"] = (round(GRAPH_BAR_SPAN * bucket["count"] / top_count, 1)
+                             if top_count else 0.0)
+    top_money = max([b["total"] for b in money], default=0.0)
+    for bucket in money:
+        bucket["bank_w"] = (round(GRAPH_BAR_SPAN * bucket["bank"] / top_money, 1)
+                            if top_money else 0.0)
+        bucket["plastic_w"] = (round(GRAPH_BAR_SPAN * bucket["plastic"] / top_money, 1)
+                               if top_money else 0.0)
+
+    bank = round(sum(b["bank"] for b in buckets.values()), 2)
+    plastic = round(sum(b["plastic"] for b in buckets.values()), 2)
+    refund = round(sum(b["refund"] for b in buckets.values()), 2)
+    whole = round(bank + plastic, 2)
+
+    # the one whole, split into its two kinds of fee
+    split = []
+    for name, value, slot in (("Annual fee", bank, 1), ("Replacement fee", plastic, 2)):
+        if value <= 0:
+            continue
+        split.append({"name": name, "value": value, "slot": slot,
+                      "pct": round(100.0 * value / whole, 1) if whole else 0.0,
+                      "w": round(1000.0 * value / whole, 1) if whole else 0.0})
+
+    return {
+        "counts": counts,
+        "money": money,
+        "split": split,
+        "records": len(store.deductions),
+        "failed": sum(b["failed"] for b in buckets.values()),
+        "bank": bank,
+        "plastic": plastic,
+        "refund": refund,
+        "whole": whole,
+        "net": round(whole - refund, 2),
+        "top_count": top_count,
+        "top_money": top_money,
+    }
+
+
+def _over_limit_cards(store, cfg=None) -> list:
+    """Cards whose credit line will not cover the next annual fee.
+
+    Worked out the way the engine will on the night: the fee this card would be
+    charged, against the credit limit it has left.
+    """
+    out = []
+    for row in store.schedule:
+        limit = engine_mod.money_value(row.get(S.CREDIT_LIMIT))
+        if limit is None or cfg is None:
+            continue
+        due = parse_date(row.get(S.NEXT_DUE))
+        anniversary = parse_date(row.get(S.ANNIVERSARY))
+        if due is None or anniversary is None:
+            continue
+        # Priced the way the engine will price it on the night: a card on a
+        # product move is charged in full and pays its unused months back
+        # first, so only the net of the two reaches the credit line.
+        product = row.get(S.PRODUCT)
+        moving = engine_mod.upgrade_pending(row)
+        force = max_waiver_year(cfg, product) if moving else None
+        fee = calculate(cfg, anniversary, due, product, force).amount
+        reversal = engine_mod.upgrade_reversal(row, cfg, due) if moving else None
+        refund = round(reversal["amount"], 2) if reversal else 0.0
+        posted = round(fee - refund, 2)
+        credit = engine_mod.credit_state(row, posted, cfg)
+        if credit is None or not credit["forced"]:
+            continue
+        out.append({
+            "holder": str(row.get(S.CARD_HOLDER, "")),
+            "product": str(product or "").strip(),
+            "limit": credit["limit"],
+            "outstanding": credit["outstanding"],
+            "available": credit["available"],
+            "fee": fee,
+            "refund": refund,
+            "posted": posted,
+            "after": credit["after_available"],
+            "over_by": round(posted - credit["available"], 2),
+            "forced": bool(cfg.fee.force_post_over_limit),
+            "due": format_date(due),
+            "due_iso": due.isoformat(),
         })
     return out
 
@@ -576,10 +701,19 @@ def logout():
 # Where the Refresh button is allowed to send the user back to. Anything else
 # falls through to the schedule, so a crafted "next" cannot bounce them away.
 REFRESHABLE = {
-    "/dashboard.html", "/schedule.html", "/engine.html", "/deduction.html",
-    "/howitworks.html", "/validation.html", "/config.html", "/appearance.html",
-    "/account.html",
+    "/dashboard.html", "/graphs.html", "/schedule.html", "/engine.html",
+    "/deduction.html", "/howitworks.html", "/validation.html", "/config.html",
+    "/appearance.html", "/account.html",
 }
+
+
+def _take_notes_open(data) -> bool:
+    """Should the note blocks open on this render?
+
+    True once, on the first page drawn after a data set is loaded: that is when
+    the notes are the news. Every other landing opens with them folded away.
+    """
+    return bool(data.pop("notes_open", False))
 
 
 @app.route("/refresh", methods=["POST"])
@@ -606,17 +740,53 @@ def refresh():
     return redirect(target)
 
 
-@app.route("/dashboard.html")
+@app.route("/dashboard.html", methods=["GET", "POST"])
+@app.route("/graphs.html", methods=["GET", "POST"])
 @login_required
 def dashboard_page():
     data = state()
     store = data["store"]
+    cfg = data["config"]
+
+    if request.method == "POST" and request.form.get("action") == "draw":
+        # Nothing to draw until the engine has run, so the page can run it: the
+        # whole scenario, from the first date anything happens to the last date
+        # the sheet reaches, exactly as the engine's own Run whole scenario does.
+        horizon = _default_horizon(store)
+        total, done = 0, None
+        for _ in range(200):
+            upcoming = _actionable_dates(store, after=done)
+            if not upcoming or upcoming[0] > horizon:
+                break
+            when = upcoming[0]
+            batch = run_batch(store.schedule, when, cfg, True,
+                              deductions=store.deductions)
+            done = when
+            if batch.charged == 0:
+                continue
+            store.schedule = batch.schedule
+            store.deductions.extend(batch.new_records)
+            store.history.append((when, batch.charged, batch.skipped))
+            total += batch.charged
+        if total:
+            flash("Ran the whole scenario to " + format_date(horizon) + ": "
+                  + str(total) + " deduction(s). The charts below are those records.",
+                  "ok")
+        else:
+            flash("The engine found nothing to collect on this sheet, so there is "
+                  "still nothing to draw. Load another data set on Card Holders Fee "
+                  "Schedule.", "warn")
+        return redirect(url_for("dashboard_page"))
+
     return render_template("dashboard.html",
+                           graph=_graph_data(store, data["config"]),
+                           notes_open=_take_notes_open(data),
                            store=store,
                            collected=_total_collected(store),
                            refunded=_total_refunded(store),
                            upgrades=_pending_upgrades(store, data["config"]),
                            blocked=_blocked_cards(store, data["config"]),
+                           over_limit=_over_limit_cards(store, data["config"]),
                            currency=data["config"].fee.currency,
                            next_action=format_date(_earliest_actionable(store)))
 
@@ -633,6 +803,7 @@ def schedule_page():
         if action == "sample":
             data["store"] = store_mod.DataStore.from_sample()
             data.pop("focus_date", None)
+            data["notes_open"] = True
             data["config"].use_catalogue = False
             flash("Single card holder data loaded, and per-product pricing switched off "
                   "so the flat configured fee applies, as that workbook expects. The sheet "
@@ -644,15 +815,29 @@ def schedule_page():
         elif action == "samplelost":
             data["store"] = store_mod.DataStore.from_lost_sample()
             data.pop("focus_date", None)
+            data["notes_open"] = True
             data["config"].use_catalogue = False
             data["config"].product.waiver_enabled = False
             flash("Card lost scenario loaded: one card holder through a reported loss and "
                   "then a product upgrade and a downgrade, priced at the flat configured "
                   "fee with no waiver, as that sheet expects. Both moves settle at EOD "
                   "January 5, 2029.", "ok")
+        elif action == "samplecredit":
+            data["store"] = store_mod.DataStore.from_credit_sample()
+            data.pop("focus_date", None)
+            data["notes_open"] = True
+            data["config"].use_catalogue = False
+            data["config"].product.waiver_enabled = False
+            flash("Credit limit scenario loaded: one card holder, one scenario, and "
+                  "nothing else on the sheet. Priced at the flat configured fee with no "
+                  "VAT and no waiver, so every year is BDT 5,000.00. Run the three dates "
+                  "in order - March 15, 2025, then March 5, 2026, then March 5, 2027, "
+                  "where the credit line is fully drawn and the fee is force-posted.",
+                  "ok")
         elif action == "samplemixed":
             data["store"] = store_mod.DataStore.from_mixed_sample()
             data.pop("focus_date", None)
+            data["notes_open"] = True
             data["config"].use_catalogue = True
             data["config"].product.waiver_enabled = True
             flash("Mixed scenario data loaded: card holders running normally, reported "
@@ -664,6 +849,7 @@ def schedule_page():
         elif action == "sample12":
             data["store"] = store_mod.DataStore.from_multi_sample()
             data.pop("focus_date", None)
+            data["notes_open"] = True
             data["config"].use_catalogue = True
             flash("Multiple card holder data loaded, and per-product pricing switched on "
                   "so each product uses its own fee, VAT and waiver. Two card holders are "
@@ -903,6 +1089,7 @@ def schedule_page():
                         flash("No schedule rows found. Check the header row.", "error")
                     else:
                         store.seed_schedule(rows, notes, file.filename)
+                        data["notes_open"] = True
                         flash(f"Loaded {len(rows)} rows from {file.filename}.", "ok")
                 except Exception as exc:
                     flash(f"Could not read that file: {exc}", "error")
@@ -956,10 +1143,12 @@ def schedule_page():
             statuses.append(current)
 
     return render_template("schedule.html", store=store,
+                           notes_open=_take_notes_open(data),
                            cards=cards,
                            products=products,
                            upgrades=_pending_upgrades(store, cfg),
                            blocked=_blocked_cards(store, cfg),
+                           over_limit=_over_limit_cards(store, cfg),
                            block_reasons=[engine_mod.BLOCK_HOLDER_REQUEST,
                                           engine_mod.BLOCK_SUSPECTED_FRAUD],
                            pin_reason=engine_mod.pin_block_reason(cfg.aging.pin_retry_limit),
@@ -1091,6 +1280,7 @@ def deduction_page():
                            collected=_total_collected(store),
                            refunded=_total_refunded(store),
                            refund_col=S.REFUND,
+                           available_col=S.AVAILABLE,
                            currency=data["config"].fee.currency,
                            success=success)
 
@@ -1172,6 +1362,13 @@ def engine_page():
                      "net": round(_amount(rec, S.BANK_FEE)
                                   + _amount(rec, S.PLASTIC_FEE) - refund, 2),
                      "upgraded_from": str(row.get(S.UPGRADE_FROM, "")).strip(),
+                     # the credit line after this posting: negative means the
+                     # fee was force-posted over a limit already used up
+                     "available": (_amount(rec, S.AVAILABLE)
+                                   if str(rec.get(S.AVAILABLE, "")).strip() else None),
+                     "forced": _amount(rec, S.AVAILABLE) < 0,
+                     "credit_limit": _amount(rec, S.CREDIT_LIMIT),
+                     "outstanding": _amount(rec, S.OUTSTANDING),
                      "sc": scenario_mod.from_record(row, result.evaluation.decision.value,
                                                     cfg)})
 
@@ -1241,6 +1438,7 @@ def config_page():
         cfg.fee.vat_enabled = form.get("vat_enabled") == "on"
         cfg.fee.vat_rate = number("vat_rate", cfg.fee.vat_rate * 100) / 100.0
         cfg.fee.vat_mode = form.get("vat_mode", cfg.fee.vat_mode)
+        cfg.fee.force_post_over_limit = form.get("force_post_over_limit") == "on"
 
         cfg.product.product = (form.get("product") or cfg.product.product).strip()
         cfg.product.card_validity_years = int(number("validity", cfg.product.card_validity_years))
@@ -1288,6 +1486,7 @@ def validation_page():
     report = replay(store.schedule, store.reference_deductions, terms)
     return render_template(
         "validation.html", report=report, cfg=cfg,
+        notes_open=_take_notes_open(data),
         fee=terms.fee.annual_fee, currency=terms.fee.currency,
         fee_changed=round(terms.fee.annual_fee, 2) != 5000.00)
 

@@ -250,6 +250,84 @@ def upgrade_reversal(row: dict, config: EngineConfig, charge_date: date,
     }
 
 
+# --- the credit line --------------------------------------------------------
+# A card account carries a credit limit and what has already been drawn against
+# it. The annual fee is posted to that account like any other charge, so when
+# the available credit limit is finished the fee has nowhere to go - and the
+# business force-posts it anyway: the fee is charged, the outstanding balance
+# goes past the limit, and the available credit limit goes negative by exactly
+# the amount the account is now over by.
+#
+# A sheet that does not carry a credit limit is not touched by any of this.
+
+
+def money_value(raw):
+    """A money column as a number, or None where the sheet leaves it blank."""
+    text = str(raw if raw is not None else "").replace(",", "").strip()
+    if not text:
+        return None
+    negative = text.startswith("(") and text.endswith(")")
+    text = text.strip("()").replace("BDT", "").replace("CR", "").strip()
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return -value if negative else value
+
+
+def credit_state(row: dict, posted: float, config: EngineConfig) -> dict | None:
+    """What posting this amount does to the card account.
+
+    posted is what actually reaches the account: the fee less anything refunded
+    at the same end of day. None comes back when the row tracks no credit line.
+    """
+    limit = money_value(row.get(S.CREDIT_LIMIT))
+    if limit is None:
+        return None
+    outstanding = money_value(row.get(S.OUTSTANDING)) or 0.0
+    available = round(limit - outstanding, 2)
+    posted = round(posted, 2)
+    # A hair of tolerance: a fee that exactly fills the line is not over it.
+    forced = posted > available + 0.005
+    after_outstanding = round(outstanding + posted, 2)
+    after_available = round(limit - after_outstanding, 2)
+    currency = config.fee.currency
+    return {
+        "currency": currency,
+        "limit": limit,
+        "outstanding": outstanding,
+        "available": available,
+        "posted": posted,
+        "forced": forced,
+        "allowed": bool(config.fee.force_post_over_limit) or not forced,
+        "after_outstanding": after_outstanding,
+        "after_available": after_available,
+        "over_by": round(-after_available, 2) if after_available < 0 else 0.0,
+    }
+
+
+def credit_story(credit: dict, what: str = "annual fee") -> str:
+    """The before and after of a posting, in the order the business states it."""
+    c = credit["currency"]
+    before = ("Credit limit {0} {1:,.2f}, outstanding {0} {2:,.2f}, available credit "
+              "limit {0} {3:,.2f}.".format(c, credit["limit"], credit["outstanding"],
+                                           credit["available"]))
+    if not credit["allowed"]:
+        return (before + " The " + what + " of {0} {1:,.2f} does not fit, and this bank "
+                "declines rather than force-posts, so nothing was posted.".format(
+                    c, credit["posted"]))
+    after = (" Posting the " + what + " of {0} {1:,.2f} takes the outstanding balance to "
+             "{0} {2:,.2f} against a limit of {0} {3:,.2f}, so the available credit limit "
+             "is {0} {4:,.2f}.".format(c, credit["posted"], credit["after_outstanding"],
+                                       credit["limit"], credit["after_available"]))
+    if credit["forced"]:
+        return (before + " There is not enough left for the " + what + ", so it is "
+                "force-posted: it is charged even though the credit limit is fully "
+                "utilised." + after + " The account is over its limit by {0} {1:,.2f} "
+                "(shown as {0} CR {1:,.2f}).".format(c, credit["over_by"]))
+    return before + after
+
+
 class Decision(str, Enum):
     FIRST_FEE = "First fee on activation"
     DUE = "Due"
@@ -394,9 +472,14 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
 
 
 def _remark(evaluation: Evaluation, row: dict, config: EngineConfig,
-            upgrade: dict | None = None) -> str:
+            upgrade: dict | None = None, credit: dict | None = None) -> str:
     """The Reason / Remarks line, naming the state the charge was taken in."""
     base = _base_remark(evaluation, row, config, upgrade)
+    # Only the exceptional posting is spelled out here. An ordinary one already
+    # has its figures in the Available Credit Limit column beside it.
+    if credit and credit["forced"]:
+        base = ("No available credit limit, so the fee was force-posted. "
+                + credit_story(credit) + " " + base)
     if not charged_while_off(row, config):
         return base
     status = str(row.get(S.CARD_STATUS, "")).strip()
@@ -609,15 +692,33 @@ def process(row: dict, processing_date: date, config: EngineConfig,
             ("Nothing unused on " + upgrade["product"] + " " + DASH + " no refund"),
             upgrade["reason"]))
 
-    status = "Success" if tms_succeeds else "Failed"
+    # What actually reaches the card account: the fee, less anything refunded
+    # at the same end of day.
+    posted = round(breakdown.amount - refund, 2)
+    credit = credit_state(row, posted, config)
+    if credit:
+        if credit["forced"] and credit["allowed"]:
+            title = ("Force-post the " + ("fee" if posted else "charge") + " " + DASH
+                     + " no available credit limit")
+        elif credit["forced"]:
+            title = "Declined " + DASH + " no available credit limit"
+        else:
+            title = "Check the available credit limit " + DASH + " it covers the fee"
+        trail.append((title, credit_story(credit)))
+
+    # A card whose credit line will not take the fee is declined where the bank
+    # does not force-post. It travels the same road as a TMS decline: nothing
+    # posted, nothing advanced, due again on the next run.
+    posted_ok = tms_succeeds and (credit is None or credit["allowed"])
+
+    status = "Success" if posted_ok else "Failed"
     movement = "{0} {1:,.2f} on {2}.".format(breakdown.currency, breakdown.amount,
                                              format_date(charge_date))
     if refund:
         movement = ("{0} {1:,.2f} refunded first, then {0} {2:,.2f} deducted on {3} "
                     "{4} net {0} {5:,.2f} out of the account.".format(
                         breakdown.currency, refund, breakdown.amount,
-                        format_date(charge_date), DASH,
-                        round(breakdown.amount - refund, 2)))
+                        format_date(charge_date), DASH, posted))
     trail.append(("Request TMS to deduct " + DASH + " " + status, movement))
 
     # The deduction record is the schedule row as it stood, plus the outcome.
@@ -626,13 +727,30 @@ def process(row: dict, processing_date: date, config: EngineConfig,
     record[S.COVER_1] = cover_1
     # A declined deduction takes no money: the record is kept as history, but
     # it carries no amount, so nothing can be read as collected.
-    record[S.BANK_FEE] = "{0:,.2f}".format(breakdown.amount) if tms_succeeds else ""
+    record[S.BANK_FEE] = "{0:,.2f}".format(breakdown.amount) if posted_ok else ""
     record[S.PLASTIC_FEE] = ""
-    record[S.REFUND] = "{0:,.2f}".format(refund) if (refund and tms_succeeds) else ""
+    record[S.REFUND] = "{0:,.2f}".format(refund) if (refund and posted_ok) else ""
     record[S.FEE_STATUS] = status
-    record[S.REMARKS] = (_remark(evaluation, row, config, upgrade) if tms_succeeds
-                         else ("TMS declined the deduction. No fee was taken and the schedule "
-                               "was not advanced; the charge falls due again on the next run."))
+    if posted_ok:
+        record[S.REMARKS] = _remark(evaluation, row, config, upgrade, credit)
+    elif tms_succeeds:
+        record[S.REMARKS] = (
+            "No available credit limit and this bank does not force-post, so the "
+            + "{0} {1:,.2f} annual fee was declined. ".format(credit["currency"], posted)
+            + credit_story(credit)
+            + " The schedule was not advanced; the charge falls due again on the next run.")
+    else:
+        record[S.REMARKS] = ("TMS declined the deduction. No fee was taken and the schedule "
+                             "was not advanced; the charge falls due again on the next run.")
+    # The credit line as it stands once the posting has been made: that is what
+    # the fee did to the account. A declined charge leaves it exactly as it was.
+    if credit:
+        record[S.OUTSTANDING] = "{0:,.2f}".format(
+            credit["after_outstanding"] if posted_ok else credit["outstanding"])
+        record[S.AVAILABLE] = "{0:,.2f}".format(
+            credit["after_available"] if posted_ok else credit["available"])
+    else:
+        record.setdefault(S.AVAILABLE, "")
     record.setdefault(S.REPLACEMENT, "")
     record.setdefault(S.BLOCK_REASON, "")
     # How the amount was arrived at, carried with the record so the deduction
@@ -649,7 +767,7 @@ def process(row: dict, processing_date: date, config: EngineConfig,
         "vat_mode": breakdown.vat_mode,
     }
 
-    if not tms_succeeds:
+    if not posted_ok:
         trail.append(("Record fee collection history",
                       "Not written " + DASH + " the deduction failed."))
         return ProcessResult(evaluation, breakdown, record, None, trail, warnings)
@@ -677,6 +795,10 @@ def process(row: dict, processing_date: date, config: EngineConfig,
         # carrying the old product and the day the move was asked for.
         updated[S.UPGRADE_FROM] = ""
         updated[S.UPGRADE_DATE] = ""
+
+    if credit:
+        # The fee is on the account now, so the card carries the new balance.
+        updated[S.OUTSTANDING] = "{0:,.2f}".format(credit["after_outstanding"])
 
     trail.append((
         "Update CMS table",
@@ -747,7 +869,19 @@ def process_replacement(row: dict, processing_date: date, config: EngineConfig,
                   currency, amount, day_name, format_date(due))),
              ("Check waiver " + DASH + " No", "A plastic card fee carries no waiver.")]
 
-    status = "Success" if tms_succeeds else "Failed"
+    # The plastic fee is posted to the same card account as the annual fee, so
+    # it meets the same credit line - and is force-posted the same way.
+    credit = credit_state(row, amount, config)
+    if credit:
+        trail.append((
+            ("Force-post the plastic card fee " + DASH + " no available credit limit")
+            if (credit["forced"] and credit["allowed"]) else
+            ("Declined " + DASH + " no available credit limit") if credit["forced"] else
+            ("Check the available credit limit " + DASH + " it covers the fee"),
+            credit_story(credit, "plastic card fee")))
+    posted_ok = tms_succeeds and (credit is None or credit["allowed"])
+
+    status = "Success" if posted_ok else "Failed"
     trail.append(("Request TMS to deduct " + DASH + " " + status,
                   "{0} {1:,.2f} on {2}.".format(currency, amount, format_date(due))))
 
@@ -758,20 +892,38 @@ def process_replacement(row: dict, processing_date: date, config: EngineConfig,
     # The plastic card fee goes in its own column: Bank Fees/Charge and the
     # Fee/Charged Status belong to the annual fee, which is untouched here.
     record[S.BANK_FEE] = ""
-    record[S.PLASTIC_FEE] = "{0:,.2f}".format(amount) if tms_succeeds else ""
+    record[S.PLASTIC_FEE] = "{0:,.2f}".format(amount) if posted_ok else ""
     record[S.REFUND] = ""
-    record[S.FEE_STATUS] = S.STATUS_PENDING if tms_succeeds else "Failed"
+    record[S.FEE_STATUS] = S.STATUS_PENDING if posted_ok else "Failed"
+    if credit:
+        record[S.OUTSTANDING] = "{0:,.2f}".format(
+            credit["after_outstanding"] if posted_ok else credit["outstanding"])
+        record[S.AVAILABLE] = "{0:,.2f}".format(
+            credit["after_available"] if posted_ok else credit["available"])
+    else:
+        record.setdefault(S.AVAILABLE, "")
     record[S.REPLACEMENT] = format_date(created)
     lead = ("Card reported lost. " if is_lost_marked(row.get(S.CARD_STATUS)) else "")
-    record[S.REMARKS] = (
-        (lead + "Replacement card created " + format_date(created) + ". A replacement fee of "
-         + currency + " {0:,.2f}".format(amount) + " is deducted at end of day of the "
-         + day_name + ", " + format_date(due))
-        if tms_succeeds else
-        (lead + "Replacement card created " + format_date(created) + ". TMS declined the "
-         + currency + " {0:,.2f}".format(amount) + " plastic card fee; nothing was taken."))
+    if posted_ok:
+        record[S.REMARKS] = (
+            lead + "Replacement card created " + format_date(created)
+            + ". A replacement fee of " + currency + " {0:,.2f}".format(amount)
+            + " is deducted at end of day of the " + day_name + ", " + format_date(due)
+            + ((". No available credit limit, so it was force-posted. "
+                + credit_story(credit, "plastic card fee"))
+               if (credit and credit["forced"]) else ""))
+    elif tms_succeeds:
+        record[S.REMARKS] = (
+            lead + "Replacement card created " + format_date(created)
+            + ". No available credit limit and this bank does not force-post, so the "
+            + currency + " {0:,.2f}".format(amount) + " plastic card fee was declined. "
+            + credit_story(credit, "plastic card fee"))
+    else:
+        record[S.REMARKS] = (
+            lead + "Replacement card created " + format_date(created) + ". TMS declined the "
+            + currency + " {0:,.2f}".format(amount) + " plastic card fee; nothing was taken.")
 
-    if not tms_succeeds:
+    if not posted_ok:
         trail.append(("Record fee collection history",
                       "Not written " + DASH + " the deduction failed."))
         return ProcessResult(evaluation, None, record, None, trail, [])
@@ -782,9 +934,12 @@ def process_replacement(row: dict, processing_date: date, config: EngineConfig,
                   "No change " + DASH + " a plastic fee does not move the annual due dates."))
     trail.append(("Proceed to next record", ""))
 
-    # The schedule row is unchanged apart from the date the run happened.
+    # The schedule row is unchanged apart from the date the run happened - and
+    # the balance, because the plastic fee is on the account now.
     updated = dict(row)
     updated[S.TODAY] = format_date(processing_date)
+    if credit:
+        updated[S.OUTSTANDING] = "{0:,.2f}".format(credit["after_outstanding"])
     return ProcessResult(evaluation, None, record, updated, trail, [])
 
 

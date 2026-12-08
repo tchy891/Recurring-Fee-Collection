@@ -1,83 +1,246 @@
 {% extends "base.html" %}
-{% block title %}Dashboard &middot; Annual Fee Recurring Engine{% endblock %}
-{% block page_title %}DASHBOARD{% endblock %}
-{% block crumb %}Overview of schedules, collections and what runs next{% endblock %}
-{% block body_class %}glass{% endblock %}
+{% from "_notes.html" import notes %}
+{% block title %}Graphical Representation &middot; Annual Fee Recurring Engine{% endblock %}
+{% block page_title %}GRAPHICAL REPRESENTATION{% endblock %}
+{% block crumb %}Records run &rarr; Scenario &rarr; Bank fee &middot; Replacement fee{% endblock %}
 {% block content %}
-  <p class="page-sub">Annual fee recurring engine for card holder fee schedules.</p>
+  <p class="page-sub oneline tip--full" tabindex="0"
+     data-tip="Every figure here is read off the deduction records the engine has actually written - nothing is modelled. Run the Recurring Fee Engine and the charts follow it.">Every figure here is read off the deduction records
+     the engine has actually written &mdash; nothing is modelled. Run the
+     <a href="/engine.html">Recurring Fee Engine</a> and the charts follow it.</p>
 
   <div class="metrics">
-    <div class="metric"><div class="label">Fee schedules</div>
-      <div class="value">{{ store.schedule|length }}</div></div>
-    <div class="metric"><div class="label">Collected ({{ currency }})</div>
-      <div class="value">{{ collected|money }}</div></div>
-    <div class="metric"><div class="label">Deduction records</div>
-      <div class="value">{{ store.deductions|length }}</div></div>
-    {% if refunded %}
+    <div class="metric"><div class="label">Records run</div>
+      <div class="value">{{ graph.records }}</div></div>
+    <div class="metric"><div class="label">Annual fees ({{ currency }})</div>
+      <div class="value">{{ graph.bank|money }}</div></div>
+    <div class="metric"><div class="label">Replacement fees ({{ currency }})</div>
+      <div class="value">{{ graph.plastic|money }}</div></div>
+    {% if graph.refund %}
       <div class="metric"><div class="label">Refunded on product moves ({{ currency }})</div>
-        <div class="value">&minus; {{ refunded|money }}</div></div>
+        <div class="value">&minus; {{ graph.refund|money }}</div></div>
     {% endif %}
-    <div class="metric"><div class="label">Next action</div>
-      <div class="value" style="font-size:17px">{{ next_action or '&mdash;'|safe }}</div></div>
+    <div class="metric"><div class="label">Collected, net ({{ currency }})</div>
+      <div class="value">{{ graph.net|money }}</div></div>
   </div>
 
-  {% if upgrades %}
-    <div class="note">
-      {% for up in upgrades %}
-        <div><b>{{ up.holder }}</b> is on {{ up.a }}: {{ up.from }} &rarr;
-          {{ up.to }}, asked for {{ up.requested }}. On
-          <a href="/engine.html?proc_date={{ up.due_iso }}"><b>{{ up.due }}</b></a> at end
-          of day the unused months of the {{ up.from }} year are refunded first, and the
-          {{ up.to }} annual fee is deducted after it &mdash; an upgrade and a downgrade
-          settle alike.</div>
-      {% endfor %}
-    </div>
-  {% endif %}
-
-  {% if blocked %}
-    <div class="note">
-      {% for b in blocked %}
-        <div><b>{{ b.holder }}</b> is on a temporary block &mdash; {{ b.status }}.
-          Reason for action: {{ b.reason }}.
-          {% if b.halts %}
-            Nothing is collected while it lasts; the next due date holds at {{ b.due }}.
-          {% else %}
-            The annual fee is still deducted on schedule on
-            <a href="/engine.html?proc_date={{ b.due_iso }}"><b>{{ b.due }}</b></a> &mdash;
-            a block stops the card, not the card holder relationship.
-          {% endif %}
+  {% if not graph.records %}
+    <div class="panel">
+      <h4 style="margin-top:0">Nothing has been run yet, so there is nothing to draw</h4>
+      {% set rows = store.schedule|length %}
+      <p class="page-sub oneline tip--full" style="margin:0 0 14px" tabindex="0"
+         data-tip="The charts are the deduction records themselves, and {{ store.source_name or 'no sheet' }} has {{ rows }} schedule row{{ '' if rows == 1 else 's' }} with none collected yet. Press below and the engine runs the whole scenario on this sheet - every date it would act on, in order - then draws it."
+         >The charts are the deduction records
+         themselves, and <b>{{ store.source_name or 'no sheet' }}</b> has
+         {{ rows }} schedule row{{ '' if rows == 1 else 's' }}
+         with none collected yet. Press below and the engine runs the whole scenario on
+         this sheet &mdash; every date it would act on, in order &mdash; then draws it.</p>
+      <form method="post">
+        <div class="btn-row">
+          <button class="btn primary" type="submit" name="action" value="draw"
+                  data-tip="Runs the engine date by date over the loaded sheet, up to the last date it reaches, and comes back here with the charts filled in. The same thing as Run whole scenario on the Recurring Fee Engine.">
+            Run the whole scenario and draw it</button>
+          <a class="btn" href="/engine.html">Open the Recurring Fee Engine</a>
+          <a class="btn" href="/schedule.html">Load another data set</a>
         </div>
-      {% endfor %}
+      </form>
     </div>
-  {% endif %}
+  {% else %}
 
-  <div class="cards">
-    <div class="card">
-      <h4><a href="/schedule.html">Card Holders Fee Schedule</a></h4>
-      <p>Upload a CSV or Excel sheet of annual fee schedules, or work from the sample.
-         Each row is one card holder's schedule for a fee type.</p>
-    </div>
-    <div class="card">
-      <h4><a href="/engine.html">Recurring Fee Engine</a></h4>
-      <p>Pick a processing date and run. The engine filters the schedule for records whose
-         next due date has arrived, calculates, deducts through TMS and records it.</p>
-    </div>
-    <div class="card">
-      <h4><a href="/deduction.html">Card Holder Fee Deduction</a></h4>
-      <p>Collections that completed successfully. Populated automatically by the engine
-         after each deduction, never typed in by hand.</p>
-    </div>
-    <div class="card">
-      <h4><a href="/validation.html">Validation</a></h4>
-      <p>Replays the scenario from the opening record and lines the result up against the
-         deduction sheet supplied with the workbook, field by field.</p>
-    </div>
+  <!-- ------------------------------------------------ records by scenario -->
+  <div class="panel viz">
+    <h4 style="margin-top:0">Records by scenario</h4>
+    <p class="page-sub" style="margin:0 0 14px">How many of the
+       {{ graph.records }} record{{ '' if graph.records == 1 else 's' }} the engine wrote
+       belong to each scenario, most first.</p>
+    <svg class="viz__svg" viewBox="0 0 1000 {{ 18 + graph.counts|length * 34 }}"
+         role="img" preserveAspectRatio="xMinYMin meet"
+         aria-label="Deduction records by scenario, as a bar chart. {% for b in graph.counts %}{{ b.label }}: {{ b.count }}. {% endfor %}">
+      {% for b in graph.counts %}
+        {% set y = 8 + loop.index0 * 34 %}
+        <text class="viz__name" x="0" y="{{ y + 14 }}">{{ b.label }}</text>
+        <rect class="viz__track" x="266" y="{{ y + 3 }}" width="560" height="16" rx="4"/>
+        <rect class="viz__bar viz__bar--one" x="266" y="{{ y + 3 }}"
+              width="{{ b.count_w if b.count_w > 4 else 4 }}" height="16" rx="4">
+          <title>{{ b.label }}: {{ b.count }} record{{ '' if b.count == 1 else 's' }}{% if b.total %}, {{ currency }} {{ b.total|money }} collected{% endif %}</title>
+        </rect>
+        <text class="viz__value" x="{{ 266 + (b.count_w if b.count_w > 4 else 4) + 10 }}"
+              y="{{ y + 16 }}">{{ b.count }}</text>
+      {% endfor %}
+    </svg>
+    <details class="viz__table">
+      <summary>Read it as a table</summary>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>Scenario</th><th>Records</th><th>Declined</th>
+          <th>Annual fee</th><th>Replacement fee</th></tr></thead>
+        <tbody>
+          {% for b in graph.counts %}
+            <tr><td>{{ b.label }}</td><td>{{ b.count }}</td><td>{{ b.failed or '' }}</td>
+              <td>{{ b.bank|money if b.bank else '' }}</td>
+              <td>{{ b.plastic|money if b.plastic else '' }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
   </div>
 
-  {% if store.schedule_notes %}
-    <h3>Scenario notes from the source sheet</h3>
+  <!-- --------------------------------------- money by scenario, by fee type -->
+  {% if graph.money %}
+    <div class="panel viz">
+      <h4 style="margin-top:0">Collected by scenario &middot; {{ currency }}</h4>
+      <p class="page-sub" style="margin:0 0 10px">What each scenario actually took, split
+         into the annual fee and the plastic card fee. A declined deduction carries no
+         amount, so it is not here.</p>
+      <div class="viz__legend">
+        <span class="viz__key"><i class="viz__swatch viz__swatch--1"></i> Annual fee</span>
+        <span class="viz__key"><i class="viz__swatch viz__swatch--2"></i> Replacement fee</span>
+      </div>
+      <svg class="viz__svg" viewBox="0 0 1000 {{ 18 + graph.money|length * 34 }}"
+           role="img" preserveAspectRatio="xMinYMin meet"
+           aria-label="Collected by scenario, split into annual fee and replacement fee. {% for b in graph.money %}{{ b.label }}: annual fee {{ b.bank|money }}, replacement fee {{ b.plastic|money }}. {% endfor %}">
+        {% for b in graph.money %}
+          {% set y = 8 + loop.index0 * 34 %}
+          <text class="viz__name" x="0" y="{{ y + 14 }}">{{ b.label }}</text>
+          <rect class="viz__track" x="266" y="{{ y + 3 }}" width="560" height="16" rx="4"/>
+          {% if b.bank %}
+            <rect class="viz__bar viz__bar--1" x="266" y="{{ y + 3 }}"
+                  width="{{ b.bank_w if b.bank_w > 4 else 4 }}" height="16" rx="4">
+              <title>{{ b.label }} &middot; annual fee: {{ currency }} {{ b.bank|money }}</title>
+            </rect>
+          {% endif %}
+          {% if b.plastic %}
+            <rect class="viz__bar viz__bar--2"
+                  x="{{ 266 + (b.bank_w if b.bank else -2) + 2 }}" y="{{ y + 3 }}"
+                  width="{{ b.plastic_w if b.plastic_w > 4 else 4 }}" height="16" rx="4">
+              <title>{{ b.label }} &middot; replacement fee: {{ currency }} {{ b.plastic|money }}</title>
+            </rect>
+          {% endif %}
+          <text class="viz__value"
+                x="{{ 266 + (b.bank_w if b.bank else 0) + (b.plastic_w + 2 if b.plastic else 0) + 10 }}"
+                y="{{ y + 16 }}">{{ b.total|money }}</text>
+        {% endfor %}
+      </svg>
+      <details class="viz__table">
+        <summary>Read it as a table</summary>
+        <div class="table-wrap">
+      <table>
+          <thead><tr><th>Scenario</th><th>Annual fee</th><th>Replacement fee</th>
+            <th>Refunded</th><th>Total</th></tr></thead>
+          <tbody>
+            {% for b in graph.money %}
+              <tr><td>{{ b.label }}</td><td>{{ b.bank|money }}</td>
+                <td>{{ b.plastic|money }}</td>
+                <td>{{ ('- ' + b.refund|money) if b.refund else '' }}</td>
+                <td>{{ b.total|money }}</td></tr>
+            {% endfor %}
+            <tr><td><b>All records</b></td><td><b>{{ graph.bank|money }}</b></td>
+              <td><b>{{ graph.plastic|money }}</b></td>
+              <td><b>{{ ('- ' + graph.refund|money) if graph.refund else '' }}</b></td>
+              <td><b>{{ graph.whole|money }}</b></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+      </details>
+    </div>
+
+    <!-- ------------------------------------------- the one whole, split in two -->
+    <div class="panel viz">
+      <h4 style="margin-top:0">Every {{ currency }} collected</h4>
+      <p class="page-sub" style="margin:0 0 14px">{{ currency }}
+         {{ graph.whole|money }} in all, split by what it was charged for.</p>
+      <svg class="viz__svg viz__svg--split" viewBox="0 0 1000 54" role="img"
+           preserveAspectRatio="none"
+           aria-label="Every taka collected, split by fee type. {% for p in graph.split %}{{ p.name }}: {{ p.value|money }}, {{ p.pct }} percent. {% endfor %}">
+        {% set ns = namespace(x=0) %}
+        {% for p in graph.split %}
+          <rect class="viz__bar viz__bar--{{ p.slot }}"
+                x="{{ ns.x }}" y="0"
+                width="{{ (p.w - 2) if p.w > 6 else p.w }}" height="54"
+                rx="4">
+            <title>{{ p.name }}: {{ currency }} {{ p.value|money }} of {{ currency }} {{ graph.whole|money }} ({{ p.pct }}%)</title>
+          </rect>
+          {% if p.w > 150 %}
+            <text class="viz__on" x="{{ ns.x + 14 }}" y="32">{{ p.name }}
+              &middot; {{ p.value|money }} ({{ p.pct }}%)</text>
+          {% endif %}
+          {% set ns.x = ns.x + p.w %}
+        {% endfor %}
+      </svg>
+      <div class="viz__legend" style="margin-top:10px">
+        {% for p in graph.split %}
+          <span class="viz__key"><i class="viz__swatch viz__swatch--{{ p.slot }}"></i>
+            {{ p.name }} &middot; {{ currency }} {{ p.value|money }} ({{ p.pct }}%)</span>
+        {% endfor %}
+        {% if graph.refund %}
+          <span class="viz__key viz__key--note">Less {{ currency }}
+            {{ graph.refund|money }} refunded on product moves &mdash; net {{ currency }}
+            {{ graph.net|money }}</span>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+  {% endif %}
+
+  {% call notes("What this sheet is carrying", (upgrades|length) + (blocked|length)
+                + (over_limit|length), notes_open,
+                "product moves, temporary blocks and credit lines that will not cover the next fee") %}
+    {% if upgrades %}
+      <div class="note">
+        {% for up in upgrades %}
+          <div><b>{{ up.holder }}</b> is on {{ up.a }}: {{ up.from }} &rarr;
+            {{ up.to }}, asked for {{ up.requested }}. On
+            <a href="/engine.html?proc_date={{ up.due_iso }}"><b>{{ up.due }}</b></a> at end
+            of day the unused months of the {{ up.from }} year are refunded first, and the
+            {{ up.to }} annual fee is deducted after it &mdash; an upgrade and a downgrade
+            settle alike.</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if blocked %}
+      <div class="note">
+        {% for b in blocked %}
+          <div><b>{{ b.holder }}</b> is on a temporary block &mdash; {{ b.status }}.
+            Reason for action: {{ b.reason }}.
+            {% if b.halts %}
+              Nothing is collected while it lasts; the next due date holds at {{ b.due }}.
+            {% else %}
+              The annual fee is still deducted on schedule on
+              <a href="/engine.html?proc_date={{ b.due_iso }}"><b>{{ b.due }}</b></a> &mdash;
+              a block stops the card, not the card holder relationship.
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if over_limit %}
+      <div class="note">
+        {% for c in over_limit %}
+          <div><b>{{ c.holder }}</b> &middot; {{ c.product }} has no credit limit left:
+            limit {{ currency }} {{ c.limit|money }}, outstanding {{ currency }}
+            {{ c.outstanding|money }}, available {{ currency }} {{ c.available|money }}.
+            The {{ currency }} {{ c.fee|money }} annual fee falls due on
+            <a href="/engine.html?proc_date={{ c.due_iso }}"><b>{{ c.due }}</b></a>{% if c.refund %}
+            &mdash; {{ currency }} {{ c.refund|money }} of it comes back first on the product
+            move, so {{ currency }} {{ c.posted|money }} reaches the account{% endif %}{% if c.forced %},
+            and is <b>force-posted</b>: it is charged anyway, so the available credit limit
+            becomes {{ currency }} {{ c.after|money }} &mdash; the account over its limit by
+            {{ currency }} {{ c.over_by|money }} (BDT CR {{ c.over_by|money }}).
+            {% else %}, and this bank declines rather than force-posts, so nothing is
+            collected and the charge falls due again on the next run.{% endif %}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endcall %}
+
+  {% call notes("Scenario notes from the source sheet", store.schedule_notes|length,
+                notes_open, "the business cases this sheet was built to show") %}
     {% for note in store.schedule_notes %}
       <div class="note">{{ note }}</div>
     {% endfor %}
-  {% endif %}
+  {% endcall %}
 {% endblock %}

@@ -199,6 +199,13 @@ def from_row(row: dict, config=None) -> Scenario:
             line += (": BDT " + refund + " of the unused " + (upgraded_from or "old product")
                      + " year is refunded first, then the annual fee is deducted")
         sc.extras.append(line)
+    available = str(row.get(S.AVAILABLE, "") or "").strip()
+    if available.startswith("-"):
+        sc.extras.append(
+            "Force-posted: the available credit limit was finished, so the fee was "
+            "charged over the limit. Available credit limit now BDT " + available
+            + " - the account is over its limit by BDT " + available.lstrip("-")
+            + " (BDT CR " + available.lstrip("-") + ").")
     if blocked:
         sc.extras.append(
             "Temporary block: " + blocked + ". The card status is "

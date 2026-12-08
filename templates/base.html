@@ -83,6 +83,20 @@
             <circle cx="12" cy="12" r="2.6"/><path d="M17.6 20.8v-3.2M16 19.2l1.6 1.6 1.6-1.6"/>
           </svg> Card Holder Fee Deduction
         </a>
+
+        <a class="nav__item {% if nav_active in ('dashboard.html', 'graphs.html') %}is-active{% endif %}"
+           href="/graphs.html">
+          <!-- three bars: what the engine has collected, drawn -->
+          <svg class="nav__svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.4 20.4h17.2"/>
+            <rect x="5" y="11.4" width="3.8" height="6.6" rx="1.2" fill="currentColor"
+                  stroke="none"/>
+            <rect x="10.4" y="6.6" width="3.8" height="11.4" rx="1.2"/>
+            <rect x="15.8" y="9" width="3.8" height="9" rx="1.2" fill="currentColor"
+                  stroke="none"/>
+          </svg> Graphical Representation
+        </a>
       </div>
 
       <div class="nav__section">Tools</div>
@@ -322,7 +336,8 @@
       if (!text) return;
       var l = ensure();
       l.textContent = text;
-      l.style.maxWidth = el.classList.contains("tip--wide") ? "380px" : "280px";
+      l.style.maxWidth = el.classList.contains("tip--full") ? "560px"
+        : el.classList.contains("tip--wide") ? "380px" : "280px";
       l.classList.add("is-on");
       var r = el.getBoundingClientRect();
       l.style.left = "0px";
