@@ -57,9 +57,10 @@ company's own TLS and access controls rather than a public tunnel.
 
 | Path | What it holds |
 |---|---|
-| `app.py` | Login, session state, sidebar routing |
-| `ui/views.py` | The six screens — presentation only |
-| `ui/theme.py` | Shared styling |
+| `web.py` | The application: login, session state, routing, every screen |
+| `wsgi.py` | The same application as a host imports it — `wsgi:app` |
+| `templates/`, `static/` | The pages and the stylesheet |
+| `app.py`, `ui/` | The older Streamlit front end, kept for local use only |
 | `rfc/schema.py` | The column structure of both tables |
 | `rfc/dateutils.py` | Date parsing and the schedule arithmetic |
 | `rfc/config.py` | Fee/Charge, Product, VAT and Aging configuration |
@@ -67,10 +68,49 @@ company's own TLS and access controls rather than a public tunnel.
 | `rfc/engine.py` | The recurring fee engine |
 | `rfc/validation.py` | Replays the scenario and compares with the reference sheet |
 | `rfc/store.py` | CSV/Excel loading, saving and the in-session store |
+| `rfc/runtime.py` | Where the app may write, here or on a host that is read only |
+| `rfc/sessions.py` | Where a signed-in browser's working state is kept |
+| `rfc/kv.py` | A key/value store over HTTP, where the host provides one |
+| `rfc/assistant.py` | Everything RECO can answer, and which half a visitor may ask |
 | `data/` | The sample sheets, each as both `.csv` and `.xlsx` |
 
 UI, fee calculation, the engine and the deduction records are kept in separate
-modules; nothing in `rfc/` imports Streamlit.
+modules; nothing in `rfc/` imports Streamlit or Flask.
+
+## Hosting it
+
+`run_web.bat` is the local way in and nothing about it has changed. To put the
+same application on the web — Vercel, Render, Docker or anything that reads a
+`Procfile` — [DEPLOY.md](DEPLOY.md) is the step-by-step, including the one
+environment variable to set and what a serverless host does to a working state
+that was written for a single long-running process.
+
+## RECO, the guide in the corner
+
+A mascot stands in the corner of every screen and of the sign-in page. **Drag it
+anywhere** and it stays there, page after page. Press it and a panel opens
+beside it - above, below or to the side, wherever there is room - with a few
+questions to start; each answer offers the questions that answer opens up, and
+anything can be typed instead. Every answer carries a *Thought for 12ms - 3
+steps* line that unfolds into what it actually did to find it.
+
+It is **not a language model and it calls none** - every answer is written into
+`rfc/assistant.py`, so nothing a user types leaves the machine, there is no key
+to leak and no bill to run up.
+
+It answers in two scopes, and the scope is decided on the server from the
+session, never from the browser:
+
+- **Outside**, on the sign-in page: what the application is, how a fee is worked
+  out, what happens to a card. No sheet, no card holder, no record, no account,
+  no figure off a sample. A question it only answers inside is named and held -
+  *sign in and ask me again*.
+- **Inside**, once signed in: all of the above plus the business rules with
+  their figures, the ten sample sheets, every screen, and how to test a case
+  step by step - the aging hard block among them.
+
+The thread is kept in the browser's session storage, so walking from screen to
+screen does not lose the conversation.
 
 ## Screens
 
@@ -80,11 +120,17 @@ modules; nothing in `rfc/` imports Streamlit.
   the deduction records; nothing is modelled. Each chart carries a table view
   and hover figures, and the two-series chart a legend.
 - **Card Holders Fee Schedule** — upload CSV or Excel, or work from one of the
-  five sample sheets. All 20 source columns, in the source order. Download, or
+  ten sample sheets. All 26 source columns, in the source order. Download, or
   reset to the opening record so the engine can replay the timeline.
-- **Card Holder Fee Deduction** — the 26-column deduction table, populated
+- **Card Holder Fee Deduction** — the 32-column deduction table, populated
   automatically after each successful deduction. The reference sheet shipped with
   the workbook is viewable alongside it.
+
+The columns that hold a sentence rather than a value — **Reason/Remarks**,
+**Cancellation Reason**, **Block/Suspension Reason** and **Card Replacement
+date** — are cut to one line in both tables and show the whole of it on a hover,
+so a long reason neither drags the table off the screen nor stands its row three
+lines tall.
 
 ### The sample sheets
 

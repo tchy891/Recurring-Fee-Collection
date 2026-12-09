@@ -1,0 +1,60 @@
+{# ---------------------------------------------------------------------------
+   Said once, in the corner, and gone.
+
+   A toast carries the answer to something just pressed - an account created -
+   where a banner on the next page would be read as being about that page. The
+   text may carry a heading before a bar: "Account created|You are signed in".
+
+   page_toasts is built in web.py, which reads the flash queue once so a page
+   can have both kinds at the same time.
+   -------------------------------------------------------------------------- #}
+{% if page_toasts %}
+  <div class="toasts" id="toasts">
+    {% for category, message in page_toasts %}
+      {% set parts = message.split('|', 1) %}
+      <div class="toast" role="status">
+        <span class="toast__tick">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
+               stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12.5l4.5 4.5L19 7"/>
+          </svg>
+        </span>
+        <span class="toast__text">
+          {%- if parts|length > 1 %}<b>{{ parts[0] }}</b>{{ parts[1] }}
+          {%- else %}{{ message }}{% endif -%}
+        </span>
+        <button class="toast__x" type="button" aria-label="Dismiss">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
+               stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+      </div>
+    {% endfor %}
+  </div>
+
+  <script>
+    /* In on the next frame so the transition has something to run from, out
+       after a few seconds, and out at once if it is dismissed. */
+    (function () {
+      var wrap = document.getElementById("toasts");
+      if (!wrap) return;
+      var LIFE = 6000;
+
+      function drop(toast) {
+        toast.classList.remove("is-in");
+        toast.classList.add("is-out");
+        window.setTimeout(function () { toast.remove(); }, 260);
+      }
+
+      wrap.querySelectorAll(".toast").forEach(function (toast, i) {
+        window.requestAnimationFrame(function () { toast.classList.add("is-in"); });
+        var timer = window.setTimeout(function () { drop(toast); }, LIFE + i * 600);
+        toast.querySelector(".toast__x").addEventListener("click", function () {
+          window.clearTimeout(timer);
+          drop(toast);
+        });
+      });
+    })();
+  </script>
+{% endif %}

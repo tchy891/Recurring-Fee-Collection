@@ -1,0 +1,58 @@
+{# ---------------------------------------------------------------------------
+   RECO, the mascot.
+
+   A little robot built out of the application's own marks: the head is the
+   card from the brand badge, stripe and all, the chip on its chest is the one
+   on every plastic, and the coin on its antenna is the fee it is there to
+   collect. The ring behind it is the arrow that comes back round - the
+   recurring cycle, off the engine's icon.
+
+   Everything is drawn from the theme tokens through classes in app.css, so the
+   mascot follows light, dark and a chosen accent without a second copy. Two
+   sizes are in use: large, free-standing and glowing on the page, and small
+   beside what it says.
+   -------------------------------------------------------------------------- #}
+{% macro mascot(size=34, cls="") %}
+<svg class="mascot {{ cls }}" viewBox="0 0 76 94" width="{{ size }}"
+     height="{{ (size * 94 / 76)|round|int }}" aria-hidden="true" focusable="false">
+  <!-- the year coming round again, behind it all -->
+  <path class="mascot__orbit" d="M66 38a28 28 0 1 1-8.2-19.8"/>
+  <polygon class="mascot__tip" points="63.5 27.4 61 16.8 53 25"/>
+
+  <!-- the antenna, and the fee it carries -->
+  <path class="mascot__stalk" d="M38 16v6"/>
+  <circle class="mascot__coin" cx="38" cy="10.5" r="4.6"/>
+  <path class="mascot__coinbar" d="M38 7.9v5.2"/>
+
+  <!-- the ears -->
+  <rect class="mascot__ear" x="6.5" y="38" width="6.5" height="15" rx="3.2"/>
+  <rect class="mascot__ear" x="63" y="38" width="6.5" height="15" rx="3.2"/>
+
+  <!-- the head: the card, stripe and all -->
+  <rect class="mascot__body" x="12" y="22" width="52" height="42" rx="13"/>
+  <path class="mascot__stripe" d="M15 31.5h46"/>
+  <rect class="mascot__visor" x="18" y="36" width="40" height="22" rx="10"/>
+  <circle class="mascot__eye" cx="29.5" cy="46" r="6.2"/>
+  <circle class="mascot__eye" cx="46.5" cy="46" r="6.2"/>
+  <circle class="mascot__pupil" cx="29.5" cy="46.6" r="2.9"/>
+  <circle class="mascot__pupil" cx="46.5" cy="46.6" r="2.9"/>
+  <circle class="mascot__spark" cx="31.4" cy="44.2" r="1.15"/>
+  <circle class="mascot__spark" cx="48.4" cy="44.2" r="1.15"/>
+
+  <!-- the arms -->
+  <rect class="mascot__limb" x="10.5" y="68" width="6.5" height="14" rx="3.2"/>
+  <rect class="mascot__limb" x="59" y="68" width="6.5" height="14" rx="3.2"/>
+
+  <!-- the chest: the chip on every card -->
+  <rect class="mascot__body" x="20" y="66" width="36" height="20" rx="7"/>
+  <rect class="mascot__chip" x="26" y="71" width="11" height="9" rx="2.2"/>
+  <path class="mascot__chipline" d="M31.5 71v9M26 75.5h11"/>
+  <circle class="mascot__dot" cx="44" cy="73.5" r="1.7"/>
+  <circle class="mascot__dot" cx="49.5" cy="73.5" r="1.7"/>
+  <path class="mascot__chipline" d="M43 79h8"/>
+
+  <!-- and it stands up -->
+  <rect class="mascot__limb" x="25.5" y="86" width="10" height="6" rx="3"/>
+  <rect class="mascot__limb" x="40.5" y="86" width="10" height="6" rx="3"/>
+</svg>
+{% endmacro %}

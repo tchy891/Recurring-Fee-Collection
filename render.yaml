@@ -3,13 +3,25 @@ services:
     name: annual-fee-recurring-engine
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt gunicorn
+    # One worker, several threads: the working state of a signed-in browser
+    # lives in the process, so every request has to reach the same one.
     startCommand: >
-      streamlit run app.py
-      --server.port=$PORT
-      --server.address=0.0.0.0
-      --server.headless=true
-      --server.enableCORS=false
+      gunicorn wsgi:app
+      --bind 0.0.0.0:$PORT
+      --workers 1
+      --threads 8
+      --timeout 120
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.6"
+      # A signing key that outlives a restart. Render generates it once.
+      - key: RFC_SECRET_KEY
+        generateValue: true
+      # A disk the app may write its accounts and preferences to.
+      - key: RFC_STATE_DIR
+        value: /var/data
+    disk:
+      name: rfc-state
+      mountPath: /var/data
+      sizeGB: 1

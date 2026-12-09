@@ -1,0 +1,458 @@
+{# ---------------------------------------------------------------------------
+   RECO: the mascot you can move, and the panel it answers from.
+
+   The same component serves the sign-in page and the application; what differs
+   is the scope, and the scope is settled on the server - this file only
+   reports which one it was given. Nothing here calls out to anything: every
+   answer comes from rfc/assistant.py over /assistant/ask.
+
+   Expects: bot_scope, bot_name, bot_role, bot_openers, initials.
+   -------------------------------------------------------------------------- #}
+{% from "_mascot.html" import mascot %}
+
+<div class="bot" id="bot" data-scope="{{ bot_scope }}">
+  <button class="bot__dock" type="button" id="botDock"
+          aria-expanded="false" aria-controls="botPanel"
+          aria-label="Ask {{ bot_name }}">
+    {{ mascot(76, "mascot--big") }}
+  </button>
+  <span class="bot__hint" id="botHint" aria-hidden="true">Ask {{ bot_name }} &mdash;
+    it knows this application. Drag to move.</span>
+</div>
+
+<section class="bot__panel" id="botPanel" hidden
+         aria-label="{{ bot_name }}, {{ bot_role|lower }}">
+  <header class="bot__head" id="botHead">
+    <span class="bot__face">{{ mascot(26) }}</span>
+    <span class="bot__who">
+      <b>{{ bot_name }}</b>
+      <i><em class="bot__live"></em>Answers instantly &middot; knows this application</i>
+    </span>
+    <button class="bot__icon" type="button" id="botGrow" aria-label="Expand">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14.5 4H20v5.5M9.5 20H4v-5.5M20 4l-6.5 6.5M4 20l6.5-6.5"/>
+      </svg>
+    </button>
+    <button class="bot__icon" type="button" id="botClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+           stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18"/>
+      </svg>
+    </button>
+  </header>
+
+  <div class="bot__log" id="botLog" aria-live="polite" aria-atomic="false"></div>
+
+  <div class="bot__foot">
+    <div class="bot__footrow">
+      <span>Pick a question, or type your own</span>
+      <button class="bot__over" type="button" id="botOver">Start over</button>
+    </div>
+    <form class="bot__ask" id="botForm" autocomplete="off">
+      <span class="bot__askicon">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.5 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.4-5.3A7.5 7.5 0 1 1 20.5 11.5z"/>
+        </svg>
+      </span>
+      <input id="botInput" type="text" maxlength="200" spellcheck="false"
+             placeholder="Describe what you need&hellip;" aria-label="Your question">
+      <button class="bot__send" type="submit" aria-label="Send">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12l16-7-7 16-2.2-6.8z"/>
+        </svg>
+      </button>
+    </form>
+  </div>
+</section>
+
+<script>
+  /* The mascot and its panel.
+
+     Three things this has to get right: the mascot goes where it is dragged
+     and stays there, the panel opens beside it wherever that is, and the
+     thread survives a page turn - every screen here is server-rendered, so a
+     click on the sidebar would otherwise lose the conversation. */
+  (function () {
+    var root = document.getElementById("bot");
+    if (!root) return;
+
+    var scope = root.getAttribute("data-scope") || "outside";
+    var dock = document.getElementById("botDock");
+    var hint = document.getElementById("botHint");
+    var panel = document.getElementById("botPanel");
+    var log = document.getElementById("botLog");
+    var form = document.getElementById("botForm");
+    var input = document.getElementById("botInput");
+    var me = {{ (initials if current_user else "")|tojson }} || "You";
+
+    var THREAD = "rfcBot:" + scope;      /* the conversation, this tab only */
+    var SPOT = "rfcBotSpot";             /* where the mascot was left, for good */
+    var seen = [];
+    var greeted = false;
+    var busy = false;
+
+    /* ------------------------------------------------------- where it sits */
+
+    function clamp(low, value, high) {
+      return Math.max(low, Math.min(value, high));
+    }
+
+    function putDock(x, y) {
+      /* the stylesheet parks it in the corner with right and bottom; setting
+         left and top as well would stretch the box across the page, and an
+         invisible box over the page is a box that swallows clicks */
+      root.style.right = "auto";
+      root.style.bottom = "auto";
+      var w = root.offsetWidth || 90;
+      var h = root.offsetHeight || 110;
+      x = clamp(6, x, window.innerWidth - w - 6);
+      y = clamp(6, y, window.innerHeight - h - 6);
+      root.style.left = x + "px";
+      root.style.top = y + "px";
+      root.classList.toggle("is-left", x < 200);
+      return [x, y];
+    }
+
+    function restDock() {
+      var saved = null;
+      try { saved = JSON.parse(localStorage.getItem(SPOT) || "null"); } catch (e) { saved = null; }
+      var w = root.offsetWidth || 90;
+      var h = root.offsetHeight || 110;
+      if (saved && typeof saved.x === "number") {
+        putDock(saved.x * window.innerWidth, saved.y * window.innerHeight);
+      } else {
+        putDock(window.innerWidth - w - 26, window.innerHeight - h - 24);
+      }
+    }
+
+    function keepDock(x, y) {
+      try {
+        localStorage.setItem(SPOT, JSON.stringify({
+          x: x / window.innerWidth, y: y / window.innerHeight
+        }));
+      } catch (e) { /* storage blocked: it goes back to the corner next time */ }
+    }
+
+    /* Drag with the pointer. A press that never moves is a click, which is
+       what opens the panel - so the two cannot be confused. */
+    var from = null, moved = false;
+
+    dock.addEventListener("pointerdown", function (e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      var box = root.getBoundingClientRect();
+      from = {dx: e.clientX - box.left, dy: e.clientY - box.top};
+      moved = false;
+      dock.setPointerCapture(e.pointerId);
+      root.classList.add("is-held");
+    });
+
+    dock.addEventListener("pointermove", function (e) {
+      if (!from) return;
+      var x = e.clientX - from.dx;
+      var y = e.clientY - from.dy;
+      if (!moved) {
+        var box = root.getBoundingClientRect();
+        if (Math.abs(x - box.left) < 4 && Math.abs(y - box.top) < 4) return;
+        moved = true;
+        root.classList.add("is-dragging");
+      }
+      var at = putDock(x, y);
+      keepDock(at[0], at[1]);
+      if (!panel.hidden) place();
+    });
+
+    function letGo(e) {
+      if (!from) return;
+      from = null;
+      root.classList.remove("is-held", "is-dragging");
+      if (e && e.pointerId !== undefined && dock.hasPointerCapture(e.pointerId)) {
+        dock.releasePointerCapture(e.pointerId);
+      }
+      if (!moved) {
+        if (panel.hidden) { open(false); } else { shut(); }
+      }
+    }
+
+    dock.addEventListener("pointerup", letGo);
+    dock.addEventListener("pointercancel", letGo);
+    dock.addEventListener("click", function (e) { e.preventDefault(); });
+    dock.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (panel.hidden) { open(false); } else { shut(); }
+      }
+    });
+
+    /* ------------------------------------------------ where the panel sits */
+
+    /* The panel hangs off the mascot: anchored by its bottom edge just above
+       it, so an answer arriving grows the panel upwards and the thing you are
+       reading does not move. Where the mascot has been dragged near the top,
+       it hangs underneath instead. The height is capped to the room there
+       actually is, which is what keeps it on the screen. */
+    function place() {
+      var box = root.getBoundingClientRect();
+      /* the stylesheet parks it in the corner; once it is placed by hand only
+         one edge of each pair may be set, or it is stretched between the two
+         and sized by the gap rather than by what is in it */
+      panel.style.right = "auto";
+      var big = panel.classList.contains("is-big");
+      var cap = Math.min(window.innerHeight * (big ? 0.88 : 0.74), big ? 860 : 620);
+      var above = box.top - 22;
+      var below = window.innerHeight - box.bottom - 22;
+      var floor = 250;      /* below this there is nothing left to read */
+
+      if (above >= below) {
+        /* hangs above the mascot, anchored by its bottom edge: an answer
+           arriving grows it upwards and what you are reading stays put */
+        var tall = Math.max(floor, Math.min(cap, above));
+        var bottom = Math.min(window.innerHeight - box.top + 12,
+                              window.innerHeight - tall - 10);
+        panel.style.bottom = Math.max(10, bottom) + "px";
+        panel.style.top = "auto";
+        panel.style.maxHeight = tall + "px";
+      } else {
+        var deep = Math.max(floor, Math.min(cap, below));
+        var top = Math.min(box.bottom + 12, window.innerHeight - deep - 10);
+        panel.style.top = Math.max(10, top) + "px";
+        panel.style.bottom = "auto";
+        panel.style.maxHeight = deep + "px";
+      }
+
+      var w = panel.offsetWidth;
+      var left = box.left < window.innerWidth / 2 ? box.left : box.right - w;
+      panel.style.left = clamp(8, left, window.innerWidth - w - 8) + "px";
+    }
+
+    function settle() {
+      if (!panel.hidden) place();
+      toBottom();
+    }
+
+    window.addEventListener("resize", function () {
+      var box = root.getBoundingClientRect();
+      putDock(box.left, box.top);
+      if (!panel.hidden) place();
+    });
+
+    /* ------------------------------------------------------------- drawing */
+
+    function turn(side, body, avatar) {
+      var row = document.createElement("div");
+      row.className = "bot__turn bot__turn--" + side;
+      var face = document.createElement("span");
+      face.className = "bot__avatar";
+      face.innerHTML = avatar;
+      var bubble = document.createElement("div");
+      bubble.className = "bot__bubble";
+      if (side === "me") { bubble.textContent = body; } else { bubble.innerHTML = body; }
+      if (side === "me") {
+        row.appendChild(bubble);
+        row.appendChild(face);
+      } else {
+        row.appendChild(face);
+        row.appendChild(bubble);
+      }
+      log.appendChild(row);
+      return row;
+    }
+
+    function botFace() {
+      var face = document.querySelector(".bot__head .mascot");
+      return face ? face.outerHTML : "";
+    }
+
+    function said(text) {
+      turn("me", text, "<span>" + me + "</span>");
+    }
+
+    function answered(html) {
+      return turn("bot", html, botFace());
+    }
+
+    function thinking() {
+      var row = answered('<span class="bot__dots"><i></i><i></i><i></i></span>');
+      row.classList.add("is-thinking");
+      settle();
+      return row;
+    }
+
+    function thought(ms, steps) {
+      if (!steps || !steps.length) return;
+      var box = document.createElement("details");
+      box.className = "bot__think";
+      var head = document.createElement("summary");
+      head.innerHTML = '<i class="bot__spark"></i>Thought for ' + ms + "ms &middot; "
+        + steps.length + (steps.length === 1 ? " step" : " steps");
+      box.appendChild(head);
+      var list = document.createElement("ol");
+      steps.forEach(function (step) {
+        var item = document.createElement("li");
+        item.textContent = step;
+        list.appendChild(item);
+      });
+      box.appendChild(list);
+      log.appendChild(box);
+    }
+
+    function offer(list, label) {
+      if (!list || !list.length) return;
+      var wrap = document.createElement("div");
+      wrap.className = "bot__chips";
+      if (label) {
+        var cap = document.createElement("span");
+        cap.className = "bot__chipcap";
+        cap.textContent = label;
+        wrap.appendChild(cap);
+      }
+      list.forEach(function (topic) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "bot__chip";
+        chip.setAttribute("data-key", topic.key);
+        chip.textContent = topic.question;
+        wrap.appendChild(chip);
+      });
+      log.appendChild(wrap);
+    }
+
+    function toBottom() {
+      log.scrollTop = log.scrollHeight;
+    }
+
+    /* --------------------------------------------------------- remembering */
+
+    function keep() {
+      try {
+        sessionStorage.setItem(THREAD, JSON.stringify({
+          log: log.innerHTML, seen: seen, open: !panel.hidden,
+          greeted: greeted, big: panel.classList.contains("is-big")
+        }));
+      } catch (e) { /* storage blocked: the thread lasts this page only */ }
+    }
+
+    function restore() {
+      var raw = null;
+      try { raw = sessionStorage.getItem(THREAD); } catch (e) { return false; }
+      if (!raw) return false;
+      var state = null;
+      try { state = JSON.parse(raw); } catch (e) { return false; }
+      if (!state || !state.log) return false;
+      log.innerHTML = state.log;
+      seen = state.seen || [];
+      greeted = !!state.greeted;
+      panel.classList.toggle("is-big", !!state.big);
+      log.querySelectorAll(".is-thinking").forEach(function (el) { el.remove(); });
+      if (state.open) open(true);
+      return true;
+    }
+
+    /* ------------------------------------------------------------- talking */
+
+    function ask(body, spoken) {
+      if (busy) return;
+      busy = true;
+      if (spoken) said(spoken);
+      var wait = thinking();
+      body.scope = scope;
+      body.seen = seen;
+
+      var started = Date.now();
+      fetch("/assistant/ask", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body)
+      }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      }).then(function (data) {
+        var took = Date.now() - started;
+        /* a beat, so an answer never lands before the question has */
+        window.setTimeout(function () {
+          wait.remove();
+          thought(took, data.trace);
+          answered(data.html);
+          if (data.key && seen.indexOf(data.key) < 0) seen.push(data.key);
+          offer(data.suggestions, data.opening ? "TRY ONE OF THESE" : "");
+          busy = false;
+          settle();
+          keep();
+        }, Math.max(0, 240 - took));
+      }).catch(function () {
+        wait.remove();
+        answered("<p>I could not reach my own notes just then. Try again.</p>");
+        busy = false;
+        settle();
+      });
+    }
+
+    function greet() {
+      if (greeted) return;
+      greeted = true;
+      ask({});
+    }
+
+    /* ------------------------------------------------------------- opening */
+
+    function open(quiet) {
+      panel.hidden = false;
+      root.classList.add("is-open");
+      dock.setAttribute("aria-expanded", "true");
+      place();
+      if (!quiet) {
+        greet();
+        window.setTimeout(function () { input.focus(); }, 60);
+      }
+      settle();
+      keep();
+    }
+
+    function shut() {
+      panel.hidden = true;
+      root.classList.remove("is-open");
+      dock.setAttribute("aria-expanded", "false");
+      keep();
+    }
+
+    document.getElementById("botClose").addEventListener("click", shut);
+    document.getElementById("botGrow").addEventListener("click", function () {
+      panel.classList.toggle("is-big");
+      settle();
+      keep();
+    });
+
+    /* unfolding the steps makes the panel taller: let it find its place again */
+    log.addEventListener("toggle", function () { if (!panel.hidden) place(); }, true);
+    document.getElementById("botOver").addEventListener("click", function () {
+      log.innerHTML = "";
+      seen = [];
+      greeted = false;
+      busy = false;
+      greet();
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !panel.hidden) shut();
+    });
+
+    log.addEventListener("click", function (e) {
+      var chip = e.target.closest(".bot__chip");
+      if (!chip) return;
+      ask({key: chip.getAttribute("data-key")}, chip.textContent);
+    });
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      ask({q: text}, text);
+    });
+
+    restDock();
+    restore();
+  })();
+</script>

@@ -67,14 +67,9 @@ def _sign_up_tab() -> None:
         pwd = c1.text_input("Password", type="password", key="up_pwd",
                             help=f"At least {auth.MIN_PASSWORD} characters.")
         confirm = c2.text_input("Confirm password", type="password", key="up_confirm")
-        agreed = st.checkbox("This is an internal tool and I will not load live card data into it.",
-                             key="up_agree")
         submitted = st.form_submit_button("Create account", type="primary")
 
     if submitted:
-        if not agreed:
-            st.error("Please confirm the note above before creating an account.")
-            return
         result = auth.create_account(user, full_name, pwd, confirm)
         if result.ok:
             _sign_in(result)

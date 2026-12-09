@@ -1,9 +1,9 @@
 ﻿Card Holder,Product ,Card Status,Fee Type,Trigger,"Anniversary/
 Creation/Perso Date",Expiry date (Anniversary Date + Card Validity),Activation Date,Billing Cycle/Day of the Month,Next Due Date,Last Due date,Last Fee/Charged Date,Current Date/ Today,Due Date to Onwards,Card Replacement date,Upgraded from Product,Product Upgrade date,Block/Suspension Reason,Total Credit Limit,Purchase Outstanding,First Activation Date,Aging Score,Aging Status,Cancellation Date,Cancellation Reason,Cancellation Request Channel
 C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","April 12, 2025",5,,,,"April 12, 2025",2025 to 2026,,,,,,,"April 12, 2025",,,,,
-C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","April 12, 2025",5,"March 5, 2026",,,"April 14, 2025",2025 to 2026,,,,,,,"April 12, 2025",,,,,
-C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","April 12, 2025",5,"March 5, 2026","April 12, 2025","April 12, 2025","March 5, 2026",2026 to 2027,,,,,,,"April 12, 2025",,,,,
-C001,Platinum,Dormant,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","April 12, 2025",5,"March 5, 2026","April 12, 2025","April 12, 2025","March 5, 2026",2026 to 2027,,,,,,,"April 12, 2025",,,,,
+C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","April 12, 2025",5,"March 5, 2026",,"April 12, 2025","April 14, 2025",2026 to 2027,,,,,,,"April 12, 2025",,,,,
+C001,Platinum,Active,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","April 12, 2025",5,"March 5, 2026",,"April 12, 2025","March 5, 2026",2026 to 2027,,,,,,,"April 12, 2025",,,,,
+C001,Platinum,Dormant,Annual Fee,Anniversary,"March 1, 2025","March 31, 2028","April 12, 2025",5,"March 5, 2026",,"April 12, 2025","March 5, 2026",2026 to 2027,,,,,,,"April 12, 2025",,,,,
 "Two cases on one card holder, sharing the same opening: C001 receives the card and activates it on April 12, 2025, and the first annual fee of BDT 5,000 is taken that day. What happens next is the case.",,,,,,,,,,,,,,,,,,,,,,,,,
 "Case 4. The card holder receives and activates the card. After two days the card is lost, but the card holder does not report the loss to the bank. One year has passed since the card was activated. What happens to the card, and how is the annual fee handled?",,,,,,,,,,,,,,,,,,,,,,,,,
 "Nothing in CMS changes, because the bank was never told: the card stays Active. On March 5, 2026 the fee is deducted as per the configured schedule, regardless of the card status.",,,,,,,,,,,,,,,,,,,,,,,,,

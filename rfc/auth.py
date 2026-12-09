@@ -16,8 +16,23 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
-USER_FILE = os.path.join(DATA_DIR, "users.json")
+from . import kv
+from . import runtime
+
+# Where the accounts are kept. The data folder on a machine of our own, the
+# writable folder on a host whose deployed files are read only - runtime knows
+# which, and seeds the file from the shipped copy where there is one.
+DATA_DIR = runtime.BUNDLE_DIR
+
+
+# Where the accounts are kept when the host provides a key/value store. A
+# serverless instance writes to a temporary folder of its own, so an account
+# made on one would be unknown to the next; held here, it is every instance's.
+USERS_KEY = "rfc:users"
+
+
+def user_file() -> str:
+    return runtime.state_path("users.json")
 
 ITERATIONS = 200_000
 MIN_PASSWORD = 8
@@ -41,10 +56,21 @@ def _hash(password: str, salt: bytes) -> str:
 
 
 def _load() -> dict:
-    if not os.path.exists(USER_FILE):
+    if kv.available():
+        held = kv.get(USERS_KEY)
+        if held and held is not kv.FAILED:
+            try:
+                data = json.loads(held)
+                if isinstance(data, dict) and data:
+                    return data
+            except (json.JSONDecodeError, TypeError):
+                pass          # unreadable: fall through to the file
+
+    path = user_file()
+    if not os.path.exists(path):
         return {}
     try:
-        with open(USER_FILE, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else {}
     except (json.JSONDecodeError, OSError):
@@ -52,11 +78,25 @@ def _load() -> dict:
 
 
 def _save(users: dict) -> None:
-    os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = USER_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(users, fh, indent=2)
-    os.replace(tmp, USER_FILE)
+    """Keep the accounts, in both places the host may offer.
+
+    The file is the record on a machine of our own. The key/value store, where
+    the host provides one, is what makes an account outlive the instance that
+    created it. A read-only folder is not an error when the store has it.
+    """
+    if kv.available():
+        kv.set(USERS_KEY, json.dumps(users))
+
+    path = user_file()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(users, fh, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        if not kv.available():
+            raise
 
 
 def demo_accounts_allowed() -> bool:
@@ -79,7 +119,11 @@ def ensure_seed_accounts() -> None:
     if not demo_accounts_allowed():
         return
     users = _load()
-    changed = False
+    # Where the host keeps a store and the store is empty, whatever this
+    # instance already has is written into it: the accounts that shipped with
+    # the deployment, or the ones seeded just below. Every later instance
+    # reads them from there instead of starting again.
+    changed = bool(kv.available() and not kv.get(USERS_KEY) and users)
     for username, password, full_name in SEED_ACCOUNTS:
         if username not in users:
             salt = secrets.token_bytes(16)

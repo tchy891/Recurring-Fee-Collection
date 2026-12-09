@@ -12,14 +12,18 @@ import secrets
 import sys
 from datetime import date, datetime, timedelta
 
-from flask import (Flask, abort, flash, redirect, render_template, request,
-                   send_file, session, url_for)
+from flask import (Flask, abort, flash, g, get_flashed_messages, jsonify,
+                   redirect, render_template, request, send_file, session,
+                   url_for)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from rfc import appearance                                    # noqa: E402
+from rfc import assistant as assistant_mod                    # noqa: E402
 from rfc import auth                                          # noqa: E402
+from rfc import runtime                                       # noqa: E402
 from rfc import scenario as scenario_mod                      # noqa: E402
+from rfc import sessions as sessions_mod                      # noqa: E402
 from rfc import schema as S                                   # noqa: E402
 from rfc import store as store_mod                            # noqa: E402
 from rfc.calculator import calculate, max_waiver_year         # noqa: E402
@@ -48,7 +52,8 @@ def _secret_key() -> str:
     from_env = os.environ.get("RFC_SECRET_KEY")
     if from_env:
         return from_env
-    path = os.path.join(store_mod.DATA_DIR, "secret.key")
+
+    path = runtime.state_path("secret.key")
     try:
         with open(path, "r", encoding="utf-8") as fh:
             saved = fh.read().strip()
@@ -56,6 +61,25 @@ def _secret_key() -> str:
             return saved
     except OSError:
         pass
+
+    if runtime.on_serverless():
+        # A serverless host runs the app in instances it starts and stops as
+        # it pleases, each with a temporary folder of its own. A key generated
+        # in one of them signs a cookie the next one cannot read, so everyone
+        # would be signed out at random. The key is derived from the
+        # deployment's own name instead, which every instance of it shares.
+        # Set RFC_SECRET_KEY in the host's environment to replace it: this is
+        # a fallback that keeps a demo usable, not a secret worth the name.
+        import hashlib
+        seed = (os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")
+                or os.environ.get("VERCEL_URL")
+                or os.environ.get("VERCEL_PROJECT_ID") or "")
+        if seed:
+            print("RFC: RFC_SECRET_KEY is not set. Signing cookies with a key "
+                  "derived from the deployment name - set one in the host's "
+                  "environment.", flush=True)
+            return hashlib.sha256(("rfc-session-signing:" + seed).encode()).hexdigest()
+
     fresh = secrets.token_hex(32)
     try:
         with open(path, "w", encoding="utf-8") as fh:
@@ -67,13 +91,27 @@ def _secret_key() -> str:
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = _secret_key()
+
+# The two demo accounts are created the first time the app runs, wherever it
+# is running: a host imports this module instead of calling main(), and an app
+# nobody can sign in to is no use at all. A folder that cannot be written to
+# is not worth refusing to start over - the sign-up page still works.
+try:
+    auth.ensure_seed_accounts()
+except OSError:
+    pass
 # Signed in for a working day, and the cookie survives closing the browser, so
 # a reload never costs the session.
 app.permanent_session_lifetime = timedelta(hours=12)
 
-# Per-browser-session working state. Fine for a local tool; a shared
-# deployment would put this in a database instead.
+# Per-browser-session working state: the sheet a browser has loaded, the
+# configuration it is running and the runs it has made. Served from one
+# process it simply stays in this dict. On a serverless host, where the next
+# request may be answered by another instance entirely, the same state is
+# written to the store rfc.sessions picks - the temporary folder, or a
+# key/value store where one is configured.
 SESSIONS: dict = {}
+SESSION_STORE = sessions_mod.default_store(SESSIONS)
 
 
 # --------------------------------------------------------------------- state
@@ -83,17 +121,48 @@ def _sid() -> str:
     return session["sid"]
 
 
+def _fresh_state() -> dict:
+    return {
+        "store": store_mod.DataStore.from_sample(),
+        "config": default_config(),
+        "last_run": None,
+        # the button whose highlight is currently held
+        "last_action": None,
+    }
+
+
 def state() -> dict:
+    """This browser's working state, loaded once per request.
+
+    A state that cannot be found is not an error - a browser whose state has
+    aged out, or whose instance is gone, is given a fresh desk, exactly as a
+    browser arriving for the first time is.
+    """
     sid = _sid()
-    if sid not in SESSIONS:
-        SESSIONS[sid] = {
-            "store": store_mod.DataStore.from_sample(),
-            "config": default_config(),
-            "last_run": None,
-            # the button whose highlight is currently held
-            "last_action": None,
-        }
-    return SESSIONS[sid]
+    if getattr(g, "rfc_sid", None) == sid and getattr(g, "rfc_state", None) is not None:
+        return g.rfc_state
+    data = SESSION_STORE.get(sid)
+    if data is None:
+        data = _fresh_state()
+        SESSION_STORE.set(sid, data)
+    g.rfc_sid = sid
+    g.rfc_state = data
+    return data
+
+
+def loaded_state() -> dict:
+    """The state this request has already loaded, without starting one.
+
+    Read by the page furniture, which runs on every render - including the
+    login page, where there is no desk to open yet.
+    """
+    held = getattr(g, "rfc_state", None)
+    if held is not None:
+        return held
+    sid = session.get("sid", "")
+    if not sid or not current_user():
+        return {}
+    return SESSION_STORE.get(sid) or {}
 
 
 def current_user() -> str | None:
@@ -119,6 +188,21 @@ def _initials(name: str) -> str:
 
 
 @app.after_request
+def _keep_working_state(response):
+    """Write this request's working state back to wherever it is kept.
+
+    Held in this process there is nothing to do - the request has been
+    changing the very dict the store holds. Kept in a file or a key/value
+    store, this is the moment it is written, so the next request finds the
+    sheet as this one left it whichever instance answers it.
+    """
+    held = getattr(g, "rfc_state", None)
+    if held is not None and SESSION_STORE.name != "memory":
+        SESSION_STORE.set(g.rfc_sid, held)
+    return response
+
+
+@app.after_request
 def _never_cache_pages(response):
     """Every page is a view of data that changes under the user.
 
@@ -137,9 +221,29 @@ def _never_cache_pages(response):
 @app.context_processor
 def inject_globals() -> dict:
     user = current_user()
-    data = SESSIONS.get(session.get("sid", ""), {})
+    data = loaded_state()
     store = data.get("store")
+
+    # The flashes are read once, here, and handed to the page in two lists: the
+    # banners it draws in the content, and the ones that are said in the corner
+    # and gone. Reading them in the template instead would consume the queue
+    # before the other list could be built.
+    messages = get_flashed_messages(with_categories=True)
+
+    # The bot's scope is settled here, never by the browser: signed in it may
+    # answer everything, and on the sign-in page only what the application is
+    # and does.
+    scope = assistant_mod.normalise_scope(assistant_mod.SCOPE_INSIDE, bool(user))
+
     return {
+        # Columns that hold a sentence rather than a value. Every table cuts
+        # them to one line and hands the whole of it to the hover note.
+        "text_cols": (S.REMARKS, S.CANCEL_REASON, S.BLOCK_REASON, S.REPLACEMENT),
+        "page_flashes": [(c, m) for c, m in messages if c != "toast"],
+        "page_toasts": [(c, m) for c, m in messages if c == "toast"],
+        "bot_scope": scope,
+        "bot_name": assistant_mod.BOT_NAME,
+        "bot_role": assistant_mod.BOT_ROLE,
         "current_user": user,
         "full_name": session.get("full_name", user),
         "nav_active": request.path.lstrip("/"),
@@ -561,25 +665,25 @@ def _total_refunded(store) -> float:
 # able to tell which sheet carries which business case without loading it.
 DATA_SETS = [
     {"action": "sample", "key": "workbook",
-     "label": "Load Single Card Holder Data",
+     "label": "Single Card Holder Data",
      "title": "One card holder's whole journey - the supplied workbook",
      "bullets": ["First fee on activation", "Routine annual cycles",
                  "Damaged card replaced", "Renewal after expiry",
                  "Product upgrade and downgrade", "Temporary block",
                  "Credit limit finished"]},
     {"action": "samplelost", "key": "lost",
-     "label": "Load Card Lost Scenario",
+     "label": "Card Lost Scenario",
      "title": "The same card holder, through a reported loss",
      "bullets": ["Card reported lost, suspended", "Plastic card fee on the new card",
                  "Back in force on activation", "Product upgrade and downgrade",
                  "Temporary block", "Credit limit finished"]},
     {"action": "samplecredit", "key": "credit",
-     "label": "Load Credit Limit Scenario",
+     "label": "Credit Limit Scenario",
      "title": "One card, one row, one calculation",
      "bullets": ["Available credit limit nil", "Annual fee force-posted",
                  "Balance goes over the limit (CR)"]},
     {"action": "samplehardblock", "key": "hardblock",
-     "label": "Load Hard Block Replacement Scenario",
+     "label": "Hard Block Replacement Scenario",
      "title": "A missed schedule, a hard block, and the card that replaces it",
      "bullets": ["TMS declines, retried next morning",
                  "Aging score 8, Doubtful (D/F) — hard block",
@@ -587,31 +691,31 @@ DATA_SETS = [
                  "Aging back to Good, replacement owed",
                  "Held fee on the billing day, not activation"]},
     {"action": "samplelostdormant", "key": "lostdormant",
-     "label": "Load Lost and Dormant Scenario",
+     "label": "Lost and Dormant Scenario",
      "title": "Two cases on one card, after it was activated",
      "bullets": ["First fee on activation", "Card lost, never reported",
                  "Charged on schedule regardless", "Dormant card, fee continues"]},
     {"action": "samplepolicy", "key": "policy",
-     "label": "Load Fee Start Policy Scenario",
+     "label": "Fee Start Policy Scenario",
      "title": "The product-level fee rules, side by side",
      "bullets": ["Fee from card issuance date", "Fee from first activation date",
                  "All pending years collected", "Upcoming year only",
                  "Reissued card does not wait"]},
     {"action": "samplenever", "key": "never",
-     "label": "Load Never Activated Scenario",
+     "label": "Never Activated Scenario",
      "title": "The card is handed over and never switched on",
      "bullets": ["Never activated, nothing charged", "Expires unused, renewed same PAN",
                  "Activated years later, billing day changed",
                  "Cancelled by the card holder", "Lost before it was ever activated",
                  "Second card charged as the first"]},
     {"action": "samplemixed", "key": "mixed",
-     "label": "Load Mixed Scenario Data",
+     "label": "Mixed Scenario Data",
      "title": "Twelve card holders in every state at once",
      "bullets": ["Five products, own pricing", "Running, lost, terminated",
                  "Awaiting a first fee", "Temporary blocks",
                  "Product upgrade and downgrade", "Credit limit finished"]},
     {"action": "sample12", "key": "multi",
-     "label": "Load Multiple Card Holder Data",
+     "label": "Multiple Card Holder Data",
      "title": "Fifteen card holders, for a full scheduler run",
      "bullets": ["Five products, own pricing", "First fees on activation",
                  "Product upgrade and downgrade", "Temporary blocks",
@@ -926,27 +1030,50 @@ def login_page():
 @app.route("/signup.html", methods=["GET", "POST"])
 def signup_page():
     if request.method == "POST":
-        if not request.form.get("agreed"):
-            flash("Please confirm the note before creating an account.", "error")
-        else:
-            result = auth.create_account(request.form.get("username", ""),
-                                         request.form.get("full_name", ""),
-                                         request.form.get("password", ""),
-                                         request.form.get("confirm", ""))
-            if result.ok:
-                session.permanent = True
-                session["user"] = result.username
-                session["full_name"] = result.full_name
-                flash(f"Welcome, {result.full_name}. Your account is ready.", "ok")
-                return redirect(url_for("schedule_page"))
-            flash(result.message, "error")
+        result = auth.create_account(request.form.get("username", ""),
+                                     request.form.get("full_name", ""),
+                                     request.form.get("password", ""),
+                                     request.form.get("confirm", ""))
+        if result.ok:
+            session.permanent = True
+            session["user"] = result.username
+            session["full_name"] = result.full_name
+            # A toast rather than a banner: the news is what the press just
+            # did, not something about the screen it lands on. The part before
+            # the bar is the heading.
+            flash(f"Account created|Welcome, {result.full_name}. "
+                  f"You are signed in and ready to run the engine.", "toast")
+            return redirect(url_for("schedule_page"))
+        flash(result.message, "error")
     return render_template("login.html", tab="signup",
                            min_password=auth.MIN_PASSWORD,
                            stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
 
 
+@app.route("/assistant/ask", methods=["POST"])
+def assistant_ask():
+    """What RECO says back.
+
+    Open to a visitor on purpose - the panel sits on the sign-in page - but the
+    scope is decided here from the session, so asking for the inside one
+    without being signed in gets the outside answers.
+    """
+    body = request.get_json(silent=True) or {}
+    scope = assistant_mod.normalise_scope(str(body.get("scope", "")),
+                                          bool(current_user()))
+    seen = body.get("seen") or []
+    if not isinstance(seen, list):
+        seen = []
+    answer = assistant_mod.ask(text=str(body.get("q", ""))[:200],
+                               key=str(body.get("key", ""))[:60],
+                               scope=scope,
+                               seen=[str(s)[:60] for s in seen[:60]])
+    return jsonify(answer)
+
+
 @app.route("/logout")
 def logout():
+    SESSION_STORE.drop(session.get("sid", ""))
     SESSIONS.pop(session.get("sid", ""), None)
     session.clear()
     return redirect(url_for("login_page"))

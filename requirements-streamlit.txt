@@ -1,0 +1,5 @@
+# The older Streamlit front end (app.py, ui/), kept for local use.
+# Not installed by any deployment: the hosted application is the Flask one.
+-r requirements.txt
+streamlit>=1.40
+pandas>=2.2

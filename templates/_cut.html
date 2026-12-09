@@ -1,0 +1,19 @@
+{# ---------------------------------------------------------------------------
+   A cell of free text, kept to one line.
+
+   A reason or a remark is a sentence, and a column of sentences either drags
+   the table to twice the width of the screen or stands every row three lines
+   tall. So it is cut where it does not fit, and hovering it - or tabbing to
+   it - shows the whole of it in the note layer base.html draws.
+
+   Short text is left exactly as it was: no tooltip is offered for a sentence
+   that is already all there.
+   -------------------------------------------------------------------------- #}
+{% macro cut(value, limit=34) %}
+  {%- set text = (value if value is not none else '')|string|trim -%}
+  {%- if text|length > limit -%}
+    <span class="cut tip--full" tabindex="0" data-tip="{{ text }}">{{ text }}</span>
+  {%- else -%}
+    {{- text -}}
+  {%- endif -%}
+{% endmacro %}

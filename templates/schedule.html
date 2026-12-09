@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_notes.html" import notes %}
+{% from "_cut.html" import cut %}
 {% block title %}Card Holders Fee Schedule &middot; Annual Fee Recurring Engine{% endblock %}
 {% block page_title %}CARD HOLDERS FEE SCHEDULE{% endblock %}
 {% block crumb %}Upload &rarr; Review &rarr; Process{% endblock %}
@@ -14,7 +15,7 @@
           <div class="field-inline">
             <input type="file" id="file" name="file" accept=".csv,.xlsx,.xlsm">
             <button class="btn btn--primary" type="submit" name="action" value="upload"
-                    id="btnUpload">Load this file</button>
+                    id="btnUpload">Upload file</button>
           </div>
         </div>
       </div>
@@ -127,7 +128,7 @@
         {% for index, row in listed %}
           <tr>
             <td class="slno">{{ loop.index }}</td>
-            {% for c in columns %}<td>{{ row.get(c, '') }}</td>{% endfor %}
+            {% for c in columns %}<td>{% if c in text_cols %}{{ cut(row.get(c, '')) }}{% else %}{{ row.get(c, '') }}{% endif %}</td>{% endfor %}
           </tr>
         {% else %}
           <tr><td colspan="{{ columns|length + 1 }}">No schedule rows loaded.</td></tr>

@@ -215,15 +215,16 @@
     </header>
 
     <div class="content">
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-          <div class="flash {% if category == 'error' %}error{% else %}ok{% endif %}">{{ message }}</div>
-        {% endfor %}
-      {% endwith %}
+      {% for category, message in page_flashes %}
+        <div class="flash {% if category == 'error' %}error{% else %}ok{% endif %}">{{ message }}</div>
+      {% endfor %}
       {% block content %}{% endblock %}
     </div>
   </main>
 </div>
+
+{% include "_toasts.html" %}
+{% include "_bot.html" %}
 
 <script>
   (function () {
@@ -373,6 +374,52 @@
     });
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
+  })();
+
+  /* A note the forms write as you fill them in stays on one line: it is
+     truncated where it does not fit, and hovering it shows the whole of it.
+     Mirroring the text into data-tip is what the tooltip above reads; setting
+     an attribute does not itself mutate text, so this never loops. */
+  (function () {
+    function fold(el) {
+      if (!el || el.nodeType !== 1) return;
+      var text = (el.textContent || "").trim();
+      if (text) {
+        el.setAttribute("data-tip", text);
+        el.classList.add("oneline");
+      } else {
+        el.removeAttribute("data-tip");
+        el.classList.remove("oneline");
+      }
+    }
+
+    function foldable(node) {
+      var el = node.nodeType === 1 ? node : node.parentElement;
+      if (!el) return null;
+      el = el.closest("p.hint");
+      /* Only the notes the page writes itself. A hint that came from the
+         server with its own wording and tip is left exactly as it is. */
+      return (el && el.id && /note$/i.test(el.id)) ? el : null;
+    }
+
+    function start() {
+      var notes = document.querySelectorAll("p.hint[id]");
+      for (var i = 0; i < notes.length; i += 1) {
+        if (/note$/i.test(notes[i].id)) fold(notes[i]);
+      }
+      new MutationObserver(function (records) {
+        for (var j = 0; j < records.length; j += 1) {
+          fold(foldable(records[j].target));
+        }
+      }).observe(document.body, {subtree: true, childList: true,
+                                 characterData: true});
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", start);
+    } else {
+      start();
+    }
   })();
 </script>
 

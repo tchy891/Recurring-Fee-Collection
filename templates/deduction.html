@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_cut.html" import cut %}
 {% block title %}Card Holder Fee Deduction &middot; Annual Fee Recurring Engine{% endblock %}
 {% block page_title %}CARD HOLDER FEE DEDUCTION{% endblock %}
 {% block crumb %}Processed &rarr; Deducted &rarr; Recorded{% endblock %}
@@ -58,12 +59,11 @@
                 {% elif c == amount_col and item.sc.has_detail %}
                   <td><span class="hasinfo" title="{{ item.sc.tooltip }}">{{ item.row.get(c, '') }}</span></td>
                 {% else %}
-                  <td class="{% if 'Remarks' in c or 'Replacement' in c %}wrap{% endif %}
-                             {% if c in card_cols and item.sc.key in card_event_kinds %}cell-flag{% endif %}
+                  <td class="{% if c in card_cols and item.sc.key in card_event_kinds %}cell-flag{% endif %}
                              {% if c == available_col and item.row.get(c, '').startswith('-') %}cell-over{% endif %}"
                       {% if c == available_col and item.row.get(c, '').startswith('-') %}
                         title="Force-posted over the credit limit: the account is over by BDT {{ item.row.get(c, '')[1:] }} (BDT CR {{ item.row.get(c, '')[1:] }})."
-                      {% endif %}>{{ item.row.get(c, '') }}</td>
+                      {% endif %}>{% if c in text_cols %}{{ cut(item.row.get(c, '')) }}{% else %}{{ item.row.get(c, '') }}{% endif %}</td>
                 {% endif %}
               {% endfor %}
             </tr>
@@ -107,7 +107,7 @@
                   </td>
                 {% else %}
                   <td {% if c in card_cols and item.sc.key in card_event_kinds %}class="cell-flag"{% endif %}
-                      >{{ item.row.get(c, '') }}</td>
+                      >{% if c in text_cols %}{{ cut(item.row.get(c, '')) }}{% else %}{{ item.row.get(c, '') }}{% endif %}</td>
                 {% endif %}
               {% endfor %}
             </tr>

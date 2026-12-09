@@ -95,11 +95,9 @@
       <p class="gate__line">Log in to manage fee schedules and deductions.</p>
     {% endif %}
 
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}
-        <div class="flash {% if category == 'error' %}error{% else %}ok{% endif %}">{{ message }}</div>
-      {% endfor %}
-    {% endwith %}
+    {% for category, message in page_flashes %}
+      <div class="flash {% if category == 'error' %}error{% else %}ok{% endif %}">{{ message }}</div>
+    {% endfor %}
 
     {% if public_mode %}
       <div class="warn">This instance is on a public URL. Shared demo logins are switched off
@@ -135,10 +133,6 @@
           <span>Confirm password</span>
           <input name="confirm" type="password" autocomplete="new-password" required>
         </label>
-        <div class="check">
-          <input type="checkbox" id="agreed" name="agreed">
-          <label for="agreed">This is an internal tool and I will not load live card data into it.</label>
-        </div>
         <button class="btn btn--primary gate__go" type="submit">Create account</button>
       </form>
     {% else %}
@@ -159,5 +153,8 @@
   </section>
 
 </main>
+
+{% include "_toasts.html" %}
+{% include "_bot.html" %}
 </body>
 </html>

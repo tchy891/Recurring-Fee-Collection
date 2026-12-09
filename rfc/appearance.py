@@ -9,8 +9,14 @@ import json
 import os
 import re
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
-PREF_FILE = os.path.join(DATA_DIR, "appearance.json")
+from . import runtime
+
+# Kept beside the account file, wherever that is allowed to be written.
+DATA_DIR = runtime.BUNDLE_DIR
+
+
+def pref_file() -> str:
+    return runtime.state_path("appearance.json")
 
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -110,10 +116,10 @@ def rgba(hex_colour: str, alpha: float) -> str:
 
 # ------------------------------------------------------------------ storage
 def _load_all() -> dict:
-    if not os.path.exists(PREF_FILE):
+    if not os.path.exists(pref_file()):
         return {}
     try:
-        with open(PREF_FILE, "r", encoding="utf-8") as fh:
+        with open(pref_file(), "r", encoding="utf-8") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else {}
     except (json.JSONDecodeError, OSError):
@@ -121,11 +127,12 @@ def _load_all() -> dict:
 
 
 def _save_all(data: dict) -> None:
-    os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = PREF_FILE + ".tmp"
+    path = pref_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
-    os.replace(tmp, PREF_FILE)
+    os.replace(tmp, path)
 
 
 def clean(raw: dict) -> dict:

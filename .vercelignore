@@ -1,0 +1,32 @@
+# Everything the deployment does not need. Smaller is faster to build and
+# faster to start, and a serverless function carries all of it on every
+# cold start.
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# The older Streamlit front end: the hosted application is the Flask one.
+app.py
+ui/
+requirements-streamlit.txt
+
+# Local tooling and screenshots.
+tools/
+Product Shots/
+serve_live.py
+run_app.bat
+run_live.bat
+run_web.bat
+
+# Other hosts' files, so they are never mistaken for this one's.
+Dockerfile
+Procfile
+render.yaml
+
+# Never upload these: account password hashes, the cookie signing key and the
+# saved preferences are a local machine's, and the host keeps its own.
+data/users.json
+data/appearance.json
+data/secret.key

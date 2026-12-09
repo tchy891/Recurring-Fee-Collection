@@ -1,0 +1,5 @@
+# Only here to tell Vercel which application to serve. The repository is not
+# a package and nothing builds it; the dependencies are in requirements.txt,
+# which is what every host installs from.
+[tool.vercel]
+entrypoint = "wsgi:app"
