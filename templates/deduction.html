@@ -123,7 +123,11 @@
           <div class="card">
             <h4><span class="pill {{ item.sc.kind }}">{{ item.sc.label }}</span></h4>
             <p>{{ item.sc.meaning }}</p>
-            {% for extra in item.sc.extras %}<p style="margin-top:6px"><b>{{ extra }}</b></p>{% endfor %}
+            {% if item.sc.extras %}
+              <div class="scnote scnote--strong">
+                {% for extra in item.sc.extras %}<p>{{ extra }}</p>{% endfor %}
+              </div>
+            {% endif %}
           </div>
         {% endif %}
       {% endfor %}

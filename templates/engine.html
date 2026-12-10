@@ -166,9 +166,13 @@
                 >&minus; {{ cfg.fee.currency }} {{ item.refund|money }} refunded first</span>
         {% endif %}
       </p>
-      {% for extra in item.sc.extras %}
-        <p class="page-sub" style="margin:0 0 10px">{{ extra }}</p>
-      {% endfor %}
+      {# One fact to a line: a block, the status it put the card in, and what
+         that does to the fee read as three things, not as one sentence. #}
+      {% if item.sc.extras %}
+        <div class="scnote">
+          {% for extra in item.sc.extras %}<p>{{ extra }}</p>{% endfor %}
+        </div>
+      {% endif %}
 
       {% if item.breakdown %}
         {% set b = item.breakdown %}

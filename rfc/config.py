@@ -127,9 +127,13 @@ class ProductConfig:
 
 
 # The classifications the collections side puts a card holder in, worst last.
-# Good is the one that lets a card live; the rest are degrees of trouble, and
+# Unclassified is the one that lets a card live; the rest are degrees of
+# trouble, and
 # the configuration says which of them stop a card outright.
-AGING_GOOD = "Good"
+# The classification a card holder sits in while nothing is wrong. The bank
+# calls it Unclassified; it is the one status that lets a card live, and the
+# one that lifts a hard block.
+AGING_GOOD = "Unclassified"
 AGING_STATUSES = (AGING_GOOD, "Special Mention", "Substandard", "Doubtful (D/F)",
                   "Bad / Loss")
 
@@ -170,11 +174,15 @@ class AgingConfig:
     # The hard block. A card whose aging score reaches this number, or whose
     # aging status is one of these classifications, is cancelled by the system:
     # plastic card code C, and card fee charging stops. Nothing is charged
-    # while it lasts, and when the aging status is Good again a replacement
-    # plastic card has to be issued before the card can be used - the engine
+    # while it lasts, and when the aging status is Unclassified again a
+    # replacement plastic card has to be issued before the card can be used,
+    # because the engine
     # never quietly un-cancels a card.
     hard_block_score: int = 8
-    hard_block_statuses: tuple = ("Doubtful (D/F)", "Bad / Loss")
+    # Only the classification the configured score lands in is named here out
+    # of the box. A bank that wants Bad / Loss to stop a card as well ticks
+    # it on the Configuration screen.
+    hard_block_statuses: tuple = ("Doubtful (D/F)",)
     hard_block_enabled: bool = True
 
 

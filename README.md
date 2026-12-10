@@ -92,10 +92,12 @@ does and what the mascot is drawn from: a card for a head, the billing calendar
 on its chest with the due day ringed, the fee as a coin on its antenna, and the
 year coming round again as the arrow sweeping over it.
 
-It is **teal on purpose**, and keeps its own colours (`--reco-*` in
-`app.css`) rather than the accent: a violet mascot on a violet page is a
-mascot nobody sees, and the accent itself can be changed on the Appearance
-screen. Only the cycle around it stays violet, to tie it back to the
+**It is never the colour of the page.** Its own colours (`--reco-*`) are
+worked out from whatever accent is chosen on the Appearance screen: the hue is
+turned at least sixty degrees off the accent, and as far as it can get from the
+gold it carries on its antenna and calendar, then drawn at full saturation. A
+violet application gives a teal mascot, a rose one gives blue, a teal one gives
+violet. Only the cycle around it takes the accent itself, to tie it back to the
 application.
 
 A mascot stands in the corner of every screen and of the sign-in page. **Drag it
@@ -114,6 +116,18 @@ It is **not a language model and it calls none** - every answer is written into
 `rfc/assistant.py`, so nothing a user types leaves the machine, there is no key
 to leak and no bill to run up.
 
+It also knows the application's **own wording**. Copy any line off a screen -
+a step in a record's trail, a credit-limit line, a scenario note, a figure with
+a date beside it - paste it in, and it answers that. The phrases the screens
+print are registered against the answers that explain them, and a line that is
+mostly amounts is weighed on the few words that carry the question rather than
+on the figures around them.
+
+Because the answers are written rather than generated, they can be checked:
+every business claim RECO makes - each default, figure, date and rule - is
+driven against the engine itself and must pass before it may be said. Nothing
+is described as implemented on the strength of a document.
+
 It answers in two scopes, and the scope is decided on the server from the
 session, never from the browser:
 
@@ -126,7 +140,19 @@ session, never from the browser:
   step by step - the aging hard block among them.
 
 The thread is kept in the browser's session storage, so walking from screen to
-screen does not lose the conversation.
+screen does not lose the conversation, and every turn carries a **copy button** -
+with **Copy chat** in the footer for the whole thread, named turn by turn.
+
+An answer never scrolls past itself: the thread stops with **the question at the
+top of the window and the answer beginning under it**, so it reads from its
+first line. The questions it suggests sit at the end of it, for whoever scrolls
+down - not in the way of the reading.
+
+The **menu folds away**: the button at the left of the top bar puts the sidebar
+aside and gives its width to the content, which on the 32-column deduction
+table is the difference between reading it and scrolling it. The choice is
+remembered, and applied before the first paint so no page flashes a sidebar it
+is about to fold.
 
 ## Screens
 
@@ -156,7 +182,7 @@ lines tall.
 | **Report Card Lost** | The same card holder through a reported loss, then the same later scenarios. |
 | **Credit Limit** | One card holder, one row, one calculation: the available credit limit has finished and the annual fee is force-posted. Nothing else is on the sheet. |
 | **Never Activated** | One card holder who is given a card and never activates it: three anniversaries, an expiry on an unused plastic, and a renewed card on the same PAN. Nothing is charged on any of it — and then the cases that follow: Case 1, the bank's calls bring the holder in on 1 Mar 2029 and the billing cycle day moves 5 → 10; Case 2, the holder calls Customer Care on 10 Feb 2028 to discontinue; Case 3, the card is lost before it is ever activated, replaced on a new PAN, and the second card's activation is charged as the first card's fee. |
-| **Hard Block Replacement** | A card holder of its own (C5120934): a declined deduction retried the next morning, the aging climbing row by row to score 8 / Doubtful (D/F) so the engine itself hard blocks the card, that card again with the aging back to Good and a replacement plastic owed, and the replacement that brings the card back — same anniversary, six years' validity, and the held fee collected on the billing-cycle day of the month it is activated in. |
+| **Hard Block Replacement** | A card holder of its own (C5120934): a declined deduction retried the next morning, the aging climbing row by row to score 8 / Doubtful (D/F) so the engine itself hard blocks the card, that card again with the aging back to Unclassified and a replacement plastic owed, and the replacement that brings the card back — same anniversary, six years' validity, and the held fee collected on the billing-cycle day of the month it is activated in. |
 | **Card Lost and Dormant** | Two cases on one card holder, sharing an opening: C001 activates 12 Apr 2025 and pays that day. Case 4 — the card is lost two days later and never reported. Case 5 — no transaction for three months, so the card is dormanted. The annual fee runs on the configured schedule through both. |
 | **Fee Start Policy** | The two product-level rules side by side on the same facts: a card issued 20 Mar 2025 and activated 20 Mar 2028, read through a product that counts from issuance and collects every pending year, one that counts from the first activation and collects the upcoming year alone, and a reissued card whose fee is not held up by the plastic in the post. |
 | **Mixed 12 Card Holders** | Twelve cards in every state at once - running, lost, terminated, blocked, moving product - each priced from its own product profile. |
@@ -165,6 +191,10 @@ lines tall.
   its decision and the flow steps it went through.
 - **Configuration** — the stores the calculation reads.
 - **Validation** — replays the scenario and compares field by field.
+
+Every note a record carries - a temporary block, the status it put the card in,
+a product move, a hard block - is written **one fact to a line** rather than as
+a paragraph, so each can be read on its own.
 
 ## Business rules the engine applies
 
@@ -359,7 +389,8 @@ else is assumed.
     billing day.** The card carries two facts from the collections side: an
     **Aging Score** and an **Aging Status**. Where the score reaches the
     configured number - 8 by default - or the status lands in one of the
-    classifications the bank has named, *Doubtful (D/F)* and *Bad / Loss*, TMS
+    classifications the bank has named - *Doubtful (D/F)* out of the box, the one
+    that score lands in, with *Bad / Loss* there to be ticked beside it - TMS
     cannot collect and the card is finished: the system **cancels** it, primary
     basic / plastic card code **C**, and card fee charging stops (rule 13).
     The block is found at collection time, so it lands on the first run on or
@@ -367,11 +398,11 @@ else is assumed.
     Hard Block, system initiated* status, the next due date **stands where it
     stopped**, and the cancellation is written once, not again every night.
     Nothing is taken while it lasts - no annual fee, and no fee for the blocking.
-    The score is read only while the status is not Good: **Good is the bank's own
+    The score is read only while the status is not Unclassified: **Unclassified is the bank's own
     word that the card holder is in order again**, so it lifts the block whatever
     the score says. It does not lift the cancellation - a card is never quietly
     switched back on, and activating the old plastic will not do it either. When
-    the aging status returns to Good a replacement plastic
+    the aging status returns to Unclassified a replacement plastic
     must be issued; it keeps the **original anniversary**, and its expiry is its
     own validity from its creation date.
     On activation, **no annual fee is charged upon activation**: the fee that was
@@ -392,8 +423,17 @@ artifact. The waiver is taken off the gross, so under exclusive VAT a waived
 year gives up the VAT as well.
 
 Per-product pricing (Configuration -> product catalogue) carries its own VAT
-treatment: Platinum and Classic are **VAT inclusive**; Signature, Titanium and
-Gold are **VAT exclusive**. Gold and Classic carry no waiver.
+treatment: Platinum and Classic are **VAT inclusive**, Titanium and Gold are
+**VAT exclusive**, and **Signature carries no VAT at all**. Gold and Classic
+carry no waiver.
+
+| Product | Annual fee | Validity | VAT | Waiver | Plastic card fee |
+|---|---|---|---|---|---|
+| Platinum | 5,000 | 3 years | inclusive | on | 150 |
+| Signature | 12,000 | 5 years | none | on | 250 |
+| Titanium | 6,000 | 4 years | exclusive | on | 200 |
+| Gold | 3,000 | 3 years | exclusive | off | 120 |
+| Classic | 1,500 | 3 years | inclusive | off | 100 |
 
 The Validation page replays the sample workbook on the terms it was recorded
 under - the flat configured fee, no VAT, no waiver - so turning VAT, the waiver
@@ -422,7 +462,7 @@ first switched a card on for the account; unlike Activation Date it belongs to
 the account rather than to the plastic, and it never moves. **Aging Score** and
 **Aging Status** are what the collections side says about the card holder: the
 score is a number, 0 for a holder in order, and the status is the classification
-it lands in - Good, Special Mention, Substandard, Doubtful (D/F) or Bad / Loss.
+it lands in - Unclassified, Special Mention, Substandard, Doubtful (D/F) or Bad / Loss.
 Past the configured score, or in a classification the bank has named, they hard
 block the card (rule 16). **Cancellation
 Date**, **Cancellation Reason** and **Cancellation Request Channel** are the

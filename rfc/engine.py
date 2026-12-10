@@ -141,12 +141,12 @@ def aging_score(row: dict):
 
 
 def aging_status(row: dict) -> str:
-    """The classification the card holder is in: Good, or a degree of trouble."""
+    """The classification the holder is in: Unclassified, or a degree of trouble."""
     return str(row.get(S.AGING_STATUS, "") or "").strip()
 
 
 def aging_is_good(row: dict) -> bool:
-    """Has the card holder's aging status come back to Good?"""
+    """Has the card holder's aging status come back to Unclassified?"""
     return aging_status(row).lower() == AGING_GOOD.lower()
 
 
@@ -155,9 +155,9 @@ def hard_blocked_by_aging(row: dict, config: EngineConfig) -> str:
 
     Two things trigger it: an aging score that has reached the configured
     number, and an aging status the bank has named as one that stops a card.
-    A status of Good is the bank's own word that the card holder is in order
+    A status of Unclassified is the bank's own word that the holder is in order
     again, so it releases the block however the score stands - the score is
-    read only while the status is not Good.
+    read only while the status is not Unclassified.
     """
     aging = config.aging
     if not aging.hard_block_enabled:
@@ -190,10 +190,10 @@ def cancelled_by_hard_block(row: dict) -> bool:
 
 
 def awaits_replacement_plastic(row: dict, config: EngineConfig) -> bool:
-    """Cancelled over aging, aging now Good: a replacement plastic is owed.
+    """Cancelled over aging, aging now Unclassified: a replacement plastic is owed.
 
     The engine never quietly un-cancels a card. The card holder clears what is
-    owed, the aging status comes back to Good, and a replacement plastic card
+    owed, the aging status comes back to Unclassified, and a replacement plastic card
     has to be issued and activated before the card can be used again.
     """
     return (is_cancelled(row) and cancelled_by_hard_block(row)
@@ -274,7 +274,7 @@ def reinstates_on_activation(row: dict, processing_date: date,
     if is_temporarily_blocked(row):
         return False
     # A hard block is not lifted by activating a plastic either. The aging
-    # status has to come back to Good first; only then is a replacement card
+    # status has to come back to Unclassified first; only then is a replacement card
     # issued, and that activation is what puts the card back in force.
     if config is not None and hard_blocked_by_aging(row, config):
         return False
@@ -583,7 +583,7 @@ def evaluate(row: dict, processing_date: date, config: EngineConfig) -> Evaluati
         told += ((" Requested through " + how + ".") if how else "")
         if cancelled_by_hard_block(row):
             # The system cancelled this one over aging, and the aging has since
-            # come back to Good: the block is lifted, but the card is not. A
+            # come back to Unclassified: the block is lifted, but the card is not. A
             # replacement plastic has to be issued and activated, and the
             # engine never un-cancels a card on its own.
             waiting = ("" if not awaits_replacement_plastic(row, config) else

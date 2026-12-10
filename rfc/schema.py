@@ -56,7 +56,7 @@ FIRST_ACTIVATION = "First Activation Date"
 # the bank keeps; the status is the classification it lands in. Together they
 # are what hard blocks a card: past the configured score, or in one of the
 # classifications that stop a card, the card is cancelled and fee charging
-# stops until the aging status is Good again.
+# stops until the aging status is Unclassified again.
 AGING_SCORE = "Aging Score"
 AGING_STATUS = "Aging Status"
 

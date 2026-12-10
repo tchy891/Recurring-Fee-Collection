@@ -16,6 +16,15 @@
   })();
 </script>
 <script>
+  /* the menu, before first paint: a sidebar that appears and then folds away
+     on every page turn would be worse than no sidebar at all */
+  (function () {
+    var shut = null;
+    try { shut = localStorage.getItem("rfcNav"); } catch (e) { /* storage blocked */ }
+    if (shut === "closed") document.documentElement.setAttribute("data-nav", "closed");
+  })();
+</script>
+<script>
   /* set the theme before first paint so there is no flash of the wrong one */
   (function () {
     var saved = null;
@@ -32,7 +41,7 @@
 <div class="shell">
 
   <!-- ------------------------------------------------ sidebar -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand__badge">
         <!-- a card inside a calendar frame: a fee that comes round every year -->
@@ -170,6 +179,17 @@
   <!-- ------------------------------------------------ main -->
   <main class="main">
     <header class="topbar">
+      <button class="navbtn" type="button" id="navBtn" aria-controls="sidebar"
+              aria-expanded="true" title="Hide the menu">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true">
+          <rect x="3.2" y="4.4" width="17.6" height="15.2" rx="2.6"/>
+          <path d="M9.6 4.4v15.2"/>
+          <path class="navbtn__in" d="M15.4 9.6L13 12l2.4 2.4"/>
+          <path class="navbtn__out" d="M13 9.6L15.4 12 13 14.4"/>
+        </svg>
+      </button>
       <h1>{% block page_title %}ANNUAL FEE{% endblock %}</h1>
       <div class="crumb">{% block crumb %}{% endblock %}</div>
       <span class="grow"></span>
@@ -225,6 +245,34 @@
 
 {% include "_toasts.html" %}
 {% include "_bot.html" %}
+
+<script>
+  /* Putting the menu away. The whole width goes to the table, which on a
+     32-column deduction list is the difference between reading it and
+     scrolling it. */
+  (function () {
+    var btn = document.getElementById("navBtn");
+    var root = document.documentElement;
+    if (!btn) return;
+
+    function paint() {
+      var shut = root.getAttribute("data-nav") === "closed";
+      btn.setAttribute("aria-expanded", shut ? "false" : "true");
+      btn.setAttribute("title", shut ? "Show the menu" : "Hide the menu");
+    }
+
+    btn.addEventListener("click", function () {
+      var shut = root.getAttribute("data-nav") === "closed";
+      if (shut) { root.removeAttribute("data-nav"); } else { root.setAttribute("data-nav", "closed"); }
+      try {
+        localStorage.setItem("rfcNav", shut ? "open" : "closed");
+      } catch (e) { /* storage blocked: it comes back open on the next page */ }
+      paint();
+    });
+
+    paint();
+  })();
+</script>
 
 <script>
   (function () {

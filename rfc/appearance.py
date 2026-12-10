@@ -5,6 +5,7 @@ small block of CSS custom properties that overrides the stylesheet defaults.
 """
 from __future__ import annotations
 
+import colorsys
 import json
 import os
 import re
@@ -112,6 +113,89 @@ def readable_on(hex_colour: str) -> str:
 def rgba(hex_colour: str, alpha: float) -> str:
     r, g, b = _rgb(hex_colour)
     return f"rgba({r},{g},{b},{alpha})"
+
+
+# ------------------------------------------------------------- the mascot
+# RECO is the one thing on the screen that must not match the screen. It is
+# drawn in a colour turned away from the chosen accent, and away from the gold
+# it carries on its antenna and its calendar, so it stays visible whatever the
+# application is wearing.
+GOLD_HUE = 45.0 / 360.0       # the gold of the coin and the calendar frame
+# One step round the wheel either way, and a wider step where that step would
+# land on gold. A near-opposite colour at full strength vibrates against the
+# page; a neighbour at a sensible distance reads as a different colour and
+# still sits comfortably beside it.
+TURNS = (70, -70, 110, -110)
+NEARBY = 11.0 / 360.0         # the smaller turn wins unless the wider one is
+                              # clearly further from gold
+
+
+def _apart(a: float, b: float) -> float:
+    """How far apart two hues are, the short way round the wheel."""
+    gap = abs(a - b) % 1.0
+    return min(gap, 1.0 - gap)
+
+
+def _hsl(hex_colour: str) -> tuple:
+    r, g, b = (c / 255.0 for c in _rgb(hex_colour))
+    hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+    return hue, sat, light
+
+
+def _from_hsl(hue: float, sat: float, light: float) -> str:
+    r, g, b = colorsys.hls_to_rgb(hue % 1.0, max(0.0, min(1.0, light)),
+                                  max(0.0, min(1.0, sat)))
+    return _hex(r * 255, g * 255, b * 255)
+
+
+def mascot_hue(accent: str) -> float:
+    """The hue to draw the mascot in, given what the application is wearing.
+
+    Seventy degrees off the accent is a different colour at a glance and still
+    a comfortable one beside it. Of the turns offered, take whichever ends up
+    furthest from gold - the colour the mascot already carries - with the
+    gentler turn preferred where the two are close.
+    """
+    hue = _hsl(accent)[0]
+    best, score = hue + 0.5, -1.0
+    for turn in TURNS:
+        candidate = (hue + turn / 360.0) % 1.0
+        fit = _apart(candidate, GOLD_HUE)
+        if abs(turn) == 70:
+            fit += NEARBY
+        if fit > score:
+            best, score = candidate, fit
+    return best
+
+
+# Strong enough to be seen, short of the strength that makes a colour hum
+# against the one behind it.
+SKIN_LIGHT = (0.58, 0.47)     # saturation, lightness on a light page
+SKIN_DARK = (0.54, 0.58)      # a touch lighter on a dark one, never neon
+
+
+def mascot_css(accent: str, light_accent: str) -> tuple:
+    """The mascot's own custom properties, for the light and dark themes."""
+    hue = mascot_hue(accent)
+    skin = _from_hsl(hue, *SKIN_LIGHT)
+    dark_skin = _from_hsl(hue, *SKIN_DARK)
+    light = (
+        f"--reco-skin:{skin};"
+        f"--reco-shade:{_from_hsl(hue, 0.60, 0.36)};"
+        f"--reco-visor:{rgba(_from_hsl(hue, 0.55, 0.14), 0.26)};"
+        f"--reco-ink:{_from_hsl(hue, 0.52, 0.15)};"
+        f"--reco-ring:{accent};"
+        f"--reco-glow:{rgba(skin, 0.40)};"
+    )
+    dark = (
+        f"--reco-skin:{dark_skin};"
+        f"--reco-shade:{_from_hsl(hue, 0.56, 0.45)};"
+        f"--reco-visor:{rgba(_from_hsl(hue, 0.55, 0.10), 0.32)};"
+        f"--reco-ink:{_from_hsl(hue, 0.52, 0.12)};"
+        f"--reco-ring:{light_accent};"
+        f"--reco-glow:{rgba(dark_skin, 0.34)};"
+    )
+    return light, dark
 
 
 # ------------------------------------------------------------------ storage
@@ -235,6 +319,7 @@ def css(prefs: dict) -> str:
     hover = shade(button, 0.85)
 
     ground_light, ground_dark = _ground_css(prefs["background"]) if prefs["background"]         else ("", "")
+    reco_light, reco_dark = mascot_css(accent, light_accent)
 
     return (
         ":root{"
@@ -247,6 +332,7 @@ def css(prefs: dict) -> str:
         f"--on-accent:{readable_on(button)};"
         f"--accent-glow:{rgba(button, 0.30)};"
         f"--accent-ring:{rgba(accent, 0.20)};"
+        + reco_light
         + ground_light +
         "}"
         ':root[data-theme="dark"]{'
@@ -257,6 +343,7 @@ def css(prefs: dict) -> str:
         f"--on-accent:{readable_on(button)};"
         f"--accent-glow:{rgba(button, 0.42)};"
         f"--accent-ring:{rgba(light_accent, 0.24)};"
+        + reco_dark
         + ground_dark +
         "}"
         ".btn,.btn--primary,.btn.primary,.themebtn{"

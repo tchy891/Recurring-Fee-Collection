@@ -688,7 +688,7 @@ DATA_SETS = [
      "bullets": ["TMS declines, retried next morning",
                  "Aging score 8, Doubtful (D/F) — hard block",
                  "System cancels it, plastic card code C",
-                 "Aging back to Good, replacement owed",
+                 "Aging back to Unclassified, replacement owed",
                  "Held fee on the billing day, not activation"]},
     {"action": "samplelostdormant", "key": "lostdormant",
      "label": "Card Lost and Dormant",
@@ -1064,7 +1064,9 @@ def assistant_ask():
     seen = body.get("seen") or []
     if not isinstance(seen, list):
         seen = []
-    answer = assistant_mod.ask(text=str(body.get("q", ""))[:200],
+    # Long enough for a line copied off a record, which is how most of the
+    # real questions arrive.
+    answer = assistant_mod.ask(text=str(body.get("q", ""))[:600],
                                key=str(body.get("key", ""))[:60],
                                scope=scope,
                                seen=[str(s)[:60] for s in seen[:60]])
@@ -1230,7 +1232,7 @@ def schedule_page():
                   "and aging status Doubtful (D/F): run March 5, 2029 and the system "
                   "hard blocks it - the card is Cancelled, primary basic / plastic card "
                   "code C, the record is written with no amount, and card fee charging "
-                  "stops. Row 6 is that card once the aging is Good again, waiting on a "
+                  "stops. Row 6 is that card once the aging is Unclassified again, waiting on a "
                   "replacement plastic. The replaced card, created May 25, 2029 and "
                   "activated June 1, 2029, collects the held fee on June 5, 2029: the "
                   "billing cycle day of that month, not the activation day.", "ok")
@@ -1486,7 +1488,7 @@ def schedule_page():
             # What the collections side says about the card holder. Past the
             # configured score, or in a classification the bank has named, the
             # card is hard blocked: the next run cancels it - primary basic /
-            # plastic card code C - and card fee charging stops. Good again and
+            # plastic card code C - and card fee charging stops. Unclassified again and
             # the block is lifted, but the card is not: a replacement plastic
             # has to be issued and activated.
             try:
@@ -2078,7 +2080,7 @@ def config_page():
         cfg.aging.pin_retry_limit = max(1, int(number("pin_retry_limit",
                                                       cfg.aging.pin_retry_limit)))
         # The hard block: the score that stops a card, and the classifications
-        # that stop one whatever the score says. Good is never one of them -
+        # that stop one whatever the score says. Unclassified is never one of them -
         # it is the status that lets a card live.
         cfg.aging.hard_block_enabled = form.get("hard_block_enabled") == "on"
         cfg.aging.hard_block_score = max(1, int(number("hard_block_score",

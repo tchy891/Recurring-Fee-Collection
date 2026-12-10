@@ -26,10 +26,12 @@
         <span class="sets__cap">Scenario</span>
         <div class="btn-row">
           {% for set in data_sets %}
+            {# The name goes into the note as well: the button is one width for
+               all nine, so a long name is cut short on it. #}
             <button class="btn tip--wide {% if store.source_key == set.key %}is-current{% endif %}"
                     type="submit" name="action" value="{{ set.action }}"
-                    data-tip="{{ set.title }}&#10;{% for b in set.bullets %}&#8226;&nbsp;{{ b }}{% if not loop.last %}&#10;{% endif %}{% endfor %}">
-              {{ set.label }}</button>
+                    data-tip="{{ set.label }}&#10;{{ set.title }}&#10;{% for b in set.bullets %}&#8226;&nbsp;{{ b }}{% if not loop.last %}&#10;{% endif %}{% endfor %}"
+              ><span>{{ set.label }}</span></button>
           {% endfor %}
         </div>
       </div>

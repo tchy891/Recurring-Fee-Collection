@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import schema as S
+from .config import AGING_GOOD
 from .dateutils import format_date, parse_date
 
 # key -> (label, pill kind, what it means)
@@ -58,7 +59,7 @@ SCENARIOS = {
                    "classification that stops a card. The system cancels the card, "
                    "primary basic / plastic card code C, and card fee charging stops: "
                    "nothing is charged while it lasts, and no fee is charged for the "
-                   "blocking. When the aging status returns to Good a replacement "
+                   "blocking. When the aging status returns to Unclassified a replacement "
                    "plastic card must be issued, and the held annual fee is collected on "
                    "the billing cycle day of the month it is activated in."),
     "blocked": ("Temporary block", "note",
@@ -224,40 +225,47 @@ def from_row(row: dict, config=None) -> Scenario:
         line = SCENARIOS[key][0]
         if upgraded_from:
             line += " from " + upgraded_from + " to " + str(row.get(S.PRODUCT, "")).strip()
+        sc.extras.append(line + ".")
         if refund:
-            line += (": BDT " + refund + " of the unused " + (upgraded_from or "old product")
-                     + " year is refunded first, then the annual fee is deducted")
-        sc.extras.append(line)
+            sc.extras.append("BDT " + refund + " of the unused "
+                             + (upgraded_from or "old product")
+                             + " year is refunded first.")
+            sc.extras.append("The annual fee is deducted after it.")
     if cancelled:
-        sc.extras.append(
-            "Cancelled " + str(row.get(S.CANCELLED_ON, "")).strip()
-            + ((". Reason: " + str(row.get(S.CANCEL_REASON, "")).strip())
-               if row.get(S.CANCEL_REASON) else "")
-            + ((". Requested through "
-                + str(row.get(S.CANCEL_CHANNEL, "")).strip())
-               if row.get(S.CANCEL_CHANNEL) else "")
-            + ". Nothing is charged on the card again - no annual fee, "
-              "and no fee for the cancelling.")
+        sc.extras.append("Cancelled " + str(row.get(S.CANCELLED_ON, "")).strip() + ".")
+        if row.get(S.CANCEL_REASON):
+            sc.extras.append("Reason: " + str(row.get(S.CANCEL_REASON, "")).strip() + ".")
+        if row.get(S.CANCEL_CHANNEL):
+            sc.extras.append("Requested through "
+                             + str(row.get(S.CANCEL_CHANNEL, "")).strip() + ".")
+        sc.extras.append("Nothing is charged on the card again - no annual fee, and "
+                         "no fee for the cancelling.")
     available = str(row.get(S.AVAILABLE, "") or "").strip()
     if available.startswith("-"):
-        sc.extras.append(
-            "Force-posted: the available credit limit was finished, so the fee was "
-            "charged over the limit. Available credit limit now BDT " + available
-            + " - the account is over its limit by BDT " + available.lstrip("-")
-            + " (BDT CR " + available.lstrip("-") + ").")
+        sc.extras.append("Force-posted: the available credit limit was finished, so "
+                         "the fee was charged over the limit.")
+        sc.extras.append("Available credit limit now BDT " + available + ".")
+        sc.extras.append("The account is over its limit by BDT "
+                         + available.lstrip("-") + " (BDT CR "
+                         + available.lstrip("-") + ").")
     if blocked:
-        sc.extras.append(
-            "Temporary block: " + blocked + ". The card status is "
-            + (str(row.get(S.CARD_STATUS, "")).strip() or "off")
-            + "; the annual fee is still collected while the card holder relationship "
-              "stands.")
+        sc.extras.append("Temporary block: " + blocked + ".")
+        sc.extras.append("Card status: "
+                         + (str(row.get(S.CARD_STATUS, "")).strip() or "off") + ".")
+        sc.extras.append("The annual fee is still collected, because it is charged on "
+                         "the card holder relationship rather than on the plastic.")
     if sc.plastic_fee:
         # The rule, not this one row's date: the fee falls due at end of day on
         # the day the new plastic is issued, whether replaced or renewed.
-        sc.extras.append(
-            "Plastic card fee " + sc.plastic_fee + " will be charged at EOD on the plastic "
-            "card issue date for card replacement or renewal")
+        sc.extras.append("Plastic card fee " + sc.plastic_fee + ".")
+        sc.extras.append("It is charged at end of day on the day the new plastic is "
+                         "issued, for a replacement or a renewal.")
     return sc
+
+
+def is_good(status) -> bool:
+    """Is this the classification that lets a card live?"""
+    return str(status or "").strip().lower() == AGING_GOOD.lower()
 
 
 def from_record(row: dict, decision_value: str, config=None) -> Scenario:
@@ -275,12 +283,13 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
         key = move_key(row, config)
         label, kind, meaning = SCENARIOS[key]
         sc = Scenario(key=key, label=label, kind=kind, meaning=meaning)
-        sc.extras.append(
-            "Moving from " + str(row.get(S.UPGRADE_FROM, "")).strip() + " to "
-            + str(row.get(S.PRODUCT, "")).strip()
-            + ": the unused months of the old product's year are refunded at EOD on "
-            + format_date(row.get(S.NEXT_DUE))
-            + ", and the new product's annual fee is deducted after it.")
+        old_product = str(row.get(S.UPGRADE_FROM, "")).strip()
+        new_product = str(row.get(S.PRODUCT, "")).strip()
+        sc.extras.append("Moving from " + old_product + " to " + new_product + ".")
+        sc.extras.append("The unused months of the " + old_product
+                         + " year are refunded at end of day on "
+                         + format_date(row.get(S.NEXT_DUE)) + ".")
+        sc.extras.append("The " + new_product + " annual fee is deducted after it.")
         return sc
 
     # A hard block is read before an ordinary cancellation. It is named on a
@@ -302,47 +311,58 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
         if str(row.get(S.AGING_STATUS, "") or "").strip():
             said.append("aging status " + str(row.get(S.AGING_STATUS, "")).strip())
         when = str(row.get(S.CANCELLED_ON, "") or "").strip()
-        sc.extras.append(
-            (", ".join(said) + ". " if said else "")
-            + (("Cancelled " + when + " by the system, primary basic / plastic card "
-                "code C, and card fee charging has stopped. ") if when else
-               ("The card is hard blocked, so the system cancels it - primary basic / "
-                "plastic card code C - and card fee charging stops. "))
-            + "Nothing is charged while it lasts. "
-            + (("The aging status is Good again, so a replacement plastic card must now "
-                "be issued")
-               if str(row.get(S.AGING_STATUS, "")).strip().lower() == "good" else
-               ("When the aging status returns to Good a replacement plastic card must "
-                "be issued"))
-            + ", and the held annual fee is collected on the billing cycle day of the "
-              "month it is activated in.")
+        if said:
+            sc.extras.append(", ".join(said).capitalize() + ".")
+        if when:
+            sc.extras.append("Cancelled " + when + " by the system - primary basic / "
+                             "plastic card code C.")
+            sc.extras.append("Card fee charging has stopped, and nothing is charged "
+                             "while it lasts.")
+        else:
+            sc.extras.append("The card is hard blocked, so the system cancels it: "
+                             "primary basic / plastic card code C.")
+            sc.extras.append("Card fee charging stops, and nothing is charged while "
+                             "it lasts.")
+        # The one status that lifts a block is the bank's own word for a holder
+        # in order, whatever it is called - read it from the configuration
+        # rather than spelling it out twice.
+        if is_good(row.get(S.AGING_STATUS)):
+            sc.extras.append("The aging status is " + AGING_GOOD + " again, so a "
+                             "replacement plastic card must now be issued.")
+        else:
+            sc.extras.append("When the aging status returns to " + AGING_GOOD
+                             + ", a replacement plastic card must be issued.")
+        sc.extras.append("The held annual fee is then collected on the billing cycle "
+                         "day of the month it is activated in.")
         return sc
 
     if str(row.get(S.CANCELLED_ON, "") or "").strip() or "cancel" in decision:
         label, kind, meaning = SCENARIOS["cancelled"]
         sc = Scenario(key="cancelled", label=label, kind=kind, meaning=meaning)
-        sc.extras.append(
-            "Cancelled " + str(row.get(S.CANCELLED_ON, "")).strip()
-            + ((". Reason: " + str(row.get(S.CANCEL_REASON, "")).strip())
-               if row.get(S.CANCEL_REASON) else "")
-            + ((". Requested through "
-                + str(row.get(S.CANCEL_CHANNEL, "")).strip())
-               if row.get(S.CANCEL_CHANNEL) else "")
-            + ". Nothing is charged on the card again - no annual fee, "
-              "and no fee for the cancelling.")
+        sc.extras.append("Cancelled " + str(row.get(S.CANCELLED_ON, "")).strip() + ".")
+        if row.get(S.CANCEL_REASON):
+            sc.extras.append("Reason: " + str(row.get(S.CANCEL_REASON, "")).strip() + ".")
+        if row.get(S.CANCEL_CHANNEL):
+            sc.extras.append("Requested through "
+                             + str(row.get(S.CANCEL_CHANNEL, "")).strip() + ".")
+        sc.extras.append("Nothing is charged on the card again - no annual fee, and "
+                         "no fee for the cancelling.")
         return sc
 
     blocked = str(row.get(S.BLOCK_REASON, "") or "").strip()
     if blocked:
         label, kind, meaning = SCENARIOS["blocked"]
         sc = Scenario(key="blocked", label=label, kind=kind, meaning=meaning)
-        sc.extras.append(
-            "Temporary block: " + blocked + ". The card status is "
-            + (str(row.get(S.CARD_STATUS, "")).strip() or "off")
-            + ("; the annual fee is still collected on its due date."
-               if "not" not in decision and "halted" not in decision
-               else "; the bank's rule halts the annual fee while it lasts, and the years "
-                    "that fall due meanwhile are collected together when it is lifted."))
+        sc.extras.append("Temporary block: " + blocked + ".")
+        sc.extras.append("Card status: "
+                         + (str(row.get(S.CARD_STATUS, "")).strip() or "off") + ".")
+        if "not" not in decision and "halted" not in decision:
+            sc.extras.append("The annual fee is still collected on its due date.")
+        else:
+            sc.extras.append("The bank's rule halts the annual fee while the block "
+                             "lasts.")
+            sc.extras.append("Every year that falls due meanwhile is collected "
+                             "together when the block is lifted.")
         return sc
 
     if "halted" in decision:
@@ -372,13 +392,13 @@ def from_record(row: dict, decision_value: str, config=None) -> Scenario:
             and "not" not in decision and "halted" not in decision
             and "stopped" not in decision and "cancel" not in decision
             and not str(row.get(S.CANCELLED_ON, "") or "").strip()):
-        sc.extras.append(
-            "Card status " + status_now + " - the first annual fee is triggered by "
-            "activation and every year after it follows the schedule, so the fee is "
-            "deducted whatever the status says.")
+        sc.extras.append("Card status: " + status_now + ".")
+        sc.extras.append("The first annual fee is triggered by activation.")
+        sc.extras.append("Every year after it follows the schedule, so the fee is "
+                         "deducted whatever the status says.")
 
     activation = parse_date(row.get(S.ACTIVATION))
     if key in ("replacement", "renewal") and activation:
-        sc.extras.append("Card activated " + format_date(activation)
-                         + "; the paid period still covers this date, so no annual fee.")
+        sc.extras.append("Card activated " + format_date(activation) + ".")
+        sc.extras.append("The paid period still covers that date, so no annual fee.")
     return sc

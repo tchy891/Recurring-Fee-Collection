@@ -47,7 +47,10 @@
   <div class="bot__foot">
     <div class="bot__footrow">
       <span>Pick a question, or type your own</span>
-      <button class="bot__over" type="button" id="botOver">Start over</button>
+      <span class="bot__footacts">
+        <button class="bot__over" type="button" id="botCopyAll">Copy chat</button>
+        <button class="bot__over" type="button" id="botOver">Start over</button>
+      </span>
     </div>
     <form class="bot__ask" id="botForm" autocomplete="off">
       <span class="bot__askicon">
@@ -56,7 +59,7 @@
           <path d="M20.5 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.4-5.3A7.5 7.5 0 1 1 20.5 11.5z"/>
         </svg>
       </span>
-      <input id="botInput" type="text" maxlength="200" spellcheck="false"
+      <input id="botInput" type="text" maxlength="600" spellcheck="false"
              placeholder="Describe what you need&hellip;" aria-label="Your question">
       <button class="bot__send" type="submit" aria-label="Send">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -322,8 +325,9 @@
     }
 
     function settle() {
+      /* the panel finds its place again; where the reader is in the thread is
+         the reader's business */
       if (!panel.hidden) place();
-      toBottom();
     }
 
     window.addEventListener("resize", function () {
@@ -334,6 +338,16 @@
 
     /* ------------------------------------------------------------- drawing */
 
+    var COPY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none"'
+      + ' stroke="currentColor" stroke-width="1.9" stroke-linecap="round"'
+      + ' stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11"'
+      + ' height="11" rx="2.2"/><path d="M15 6.2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8'
+      + 'a2 2 0 0 0 2 2h1.2"/></svg>';
+    var DONE_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none"'
+      + ' stroke="currentColor" stroke-width="2.4" stroke-linecap="round"'
+      + ' stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/>'
+      + '</svg>';
+
     function turn(side, body, avatar) {
       var row = document.createElement("div");
       row.className = "bot__turn bot__turn--" + side;
@@ -343,15 +357,57 @@
       var bubble = document.createElement("div");
       bubble.className = "bot__bubble";
       if (side === "me") { bubble.textContent = body; } else { bubble.innerHTML = body; }
+      /* every turn can be taken away with you: an answer into a ticket, a
+         question into a note */
+      var copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "bot__copy";
+      copy.title = "Copy";
+      copy.setAttribute("aria-label", "Copy this message");
+      copy.innerHTML = COPY_ICON;
       if (side === "me") {
+        row.appendChild(copy);
         row.appendChild(bubble);
         row.appendChild(face);
       } else {
         row.appendChild(face);
         row.appendChild(bubble);
+        row.appendChild(copy);
       }
       log.appendChild(row);
       return row;
+    }
+
+    /* The clipboard proper where the browser allows it, and the old way where
+       it does not - an application served over plain http is not a secure
+       context, and that is where this would otherwise quietly do nothing. */
+    function toClipboard(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text);
+      }
+      return new Promise(function (ok, fail) {
+        var box = document.createElement("textarea");
+        box.value = text;
+        box.setAttribute("readonly", "");
+        box.style.cssText = "position:fixed;top:-1000px;opacity:0";
+        document.body.appendChild(box);
+        box.select();
+        var won = false;
+        try { won = document.execCommand("copy"); } catch (e) { won = false; }
+        document.body.removeChild(box);
+        if (won) { ok(); } else { fail(); }
+      });
+    }
+
+    function tookIt(button) {
+      button.classList.add("is-done");
+      button.innerHTML = DONE_ICON;
+      button.title = "Copied";
+      window.setTimeout(function () {
+        button.classList.remove("is-done");
+        button.innerHTML = COPY_ICON;
+        button.title = "Copy";
+      }, 1500);
     }
 
     function botFace() {
@@ -370,7 +426,7 @@
     function thinking() {
       var row = answered('<span class="bot__dots"><i></i><i></i><i></i></span>');
       row.classList.add("is-thinking");
-      settle();
+      if (!panel.hidden) place();
       return row;
     }
 
@@ -413,8 +469,19 @@
       log.appendChild(wrap);
     }
 
-    function toBottom() {
-      log.scrollTop = log.scrollHeight;
+    /* An answer is for reading, so the thread stops with the top of it at the
+       top of the window. Scrolling to the end instead would land on the
+       follow-up questions with the answer already gone past - which is
+       backwards: the questions belong after the reading, not before it. */
+    function readFrom(row) {
+      if (!row) return;
+      var top = row.getBoundingClientRect().top - log.getBoundingClientRect().top;
+      log.scrollTop = Math.max(0, log.scrollTop + top - 6);
+    }
+
+    function lastAnswer() {
+      var said = log.querySelectorAll(".bot__turn--bot");
+      return said.length ? said[said.length - 1] : null;
     }
 
     /* --------------------------------------------------------- remembering */
@@ -450,7 +517,11 @@
       if (busy) return;
       busy = true;
       if (spoken) said(spoken);
+      /* where this exchange begins: your question, or the answer itself when
+         there was no question to show */
+      var from_here = spoken ? log.lastElementChild : null;
       var wait = thinking();
+      if (from_here) readFrom(from_here);
       body.scope = scope;
       body.seen = seen;
 
@@ -472,14 +543,19 @@
           if (data.key && seen.indexOf(data.key) < 0) seen.push(data.key);
           offer(data.suggestions, data.opening ? "TRY ONE OF THESE" : "");
           busy = false;
-          settle();
+          if (!panel.hidden) place();
+          /* stop where this exchange starts: the question asked, then the
+             answer under it, and the next questions further down for whoever
+             scrolls to them */
+          readFrom(from_here || log.firstElementChild);
           keep();
         }, Math.max(0, 240 - took));
       }).catch(function () {
         wait.remove();
         answered("<p>I could not reach my own notes just then. Try again.</p>");
         busy = false;
-        settle();
+        if (!panel.hidden) place();
+        readFrom(from_here || log.firstElementChild);
       });
     }
 
@@ -502,7 +578,9 @@
         greet();
         window.setTimeout(function () { input.focus(); }, 60);
       }
-      settle();
+      /* coming back to a thread that is already going: start at the top of
+         the last thing said, not at the end of it */
+      if (log.firstElementChild) readFrom(lastAnswer());
       keep();
     }
 
@@ -526,6 +604,23 @@
 
     /* unfolding the steps makes the panel taller: let it find its place again */
     log.addEventListener("toggle", function () { if (!panel.hidden) place(); }, true);
+    document.getElementById("botCopyAll").addEventListener("click", function () {
+      var all = [];
+      log.querySelectorAll(".bot__turn").forEach(function (row) {
+        var who = row.classList.contains("bot__turn--me") ? "You" : {{ bot_name|tojson }};
+        var said = row.querySelector(".bot__bubble");
+        all.push(who + ": " + (said ? (said.innerText || "").trim() : ""));
+      });
+      var button = document.getElementById("botCopyAll");
+      toClipboard(all.join("\n\n")).then(function () {
+        button.textContent = "Copied";
+        window.setTimeout(function () { button.textContent = "Copy chat"; }, 1500);
+      }, function () {
+        button.textContent = "Could not copy";
+        window.setTimeout(function () { button.textContent = "Copy chat"; }, 1800);
+      });
+    });
+
     document.getElementById("botOver").addEventListener("click", function () {
       log.innerHTML = "";
       seen = [];
@@ -539,6 +634,16 @@
     });
 
     log.addEventListener("click", function (e) {
+      var copy = e.target.closest(".bot__copy");
+      if (copy) {
+        var said = copy.closest(".bot__turn").querySelector(".bot__bubble");
+        toClipboard((said.innerText || "").trim()).then(function () {
+          tookIt(copy);
+        }, function () {
+          copy.title = "Your browser would not let me copy that";
+        });
+        return;
+      }
       var chip = e.target.closest(".bot__chip");
       if (!chip) return;
       ask({key: chip.getAttribute("data-key")}, chip.textContent);
