@@ -19,15 +19,23 @@
           </div>
         </div>
       </div>
+      {# The sheets, together under their own heading: each is a business
+         case, and each says what is on it - a line naming it, then the cases
+         it carries - so a reader can tell them apart on a hover. #}
+      <div class="sets">
+        <span class="sets__cap">Scenario</span>
+        <div class="btn-row">
+          {% for set in data_sets %}
+            <button class="btn tip--wide {% if store.source_key == set.key %}is-current{% endif %}"
+                    type="submit" name="action" value="{{ set.action }}"
+                    data-tip="{{ set.title }}&#10;{% for b in set.bullets %}&#8226;&nbsp;{{ b }}{% if not loop.last %}&#10;{% endif %}{% endfor %}">
+              {{ set.label }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      {# Not a sheet to load: what to do with the one that is loaded. #}
       <div class="btn-row">
-        {# Each sheet says what is on it: a line naming it, then the business
-           cases it carries, so a reader can tell the sheets apart on a hover. #}
-        {% for set in data_sets %}
-          <button class="btn tip--wide {% if store.source_key == set.key %}is-current{% endif %}"
-                  type="submit" name="action" value="{{ set.action }}"
-                  data-tip="{{ set.title }}&#10;{% for b in set.bullets %}&#8226;&nbsp;{{ b }}{% if not loop.last %}&#10;{% endif %}{% endfor %}">
-            {{ set.label }}</button>
-        {% endfor %}
         <button class="btn {% if last_action == 'reset' %}is-held{% endif %}"
                 type="submit" name="action" value="reset"
                 title="Keep only the first record so the engine can replay the whole scenario">

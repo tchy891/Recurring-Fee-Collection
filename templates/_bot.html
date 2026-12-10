@@ -16,8 +16,8 @@
           aria-label="Ask {{ bot_name }}">
     {{ mascot(76, "mascot--big") }}
   </button>
-  <span class="bot__hint" id="botHint" aria-hidden="true">Ask {{ bot_name }} &mdash;
-    it knows this application. Drag to move.</span>
+  <span class="bot__hint" id="botHint" aria-hidden="true">Ask {{ bot_name }},
+    the {{ bot_role|lower }} guide. Drag to move.</span>
 </div>
 
 <section class="bot__panel" id="botPanel" hidden
@@ -26,7 +26,7 @@
     <span class="bot__face">{{ mascot(26) }}</span>
     <span class="bot__who">
       <b>{{ bot_name }}</b>
-      <i><em class="bot__live"></em>Answers instantly &middot; knows this application</i>
+      <i><em class="bot__live"></em>{{ bot_role }} &middot; answers instantly</i>
     </span>
     <button class="bot__icon" type="button" id="botGrow" aria-label="Expand">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
@@ -142,6 +142,7 @@
 
     dock.addEventListener("pointerdown", function (e) {
       if (e.button !== undefined && e.button !== 0) return;
+      land(true);
       var box = root.getBoundingClientRect();
       from = {dx: e.clientX - box.left, dy: e.clientY - box.top};
       moved = false;
@@ -185,6 +186,99 @@
         if (panel.hidden) { open(false); } else { shut(); }
       }
     });
+
+    /* --------------------------------------------------- off for a fly */
+    /* The sign-in page has nothing else going on, so when it has been still
+       for a few seconds the mascot goes round the screen - the recurring
+       cycle, acted out - and comes home the moment the visitor stirs. It
+       never does this inside the application, where it would be flying over
+       somebody's work.
+
+       The path is written to the dock's own transform rather than to the
+       wrapper's left and top: coming home is then one transition back to
+       nothing, and the wrapper still knows where it is parked. */
+    var canFly = document.body.classList.contains("gate");
+    var IDLE = 3000;
+    var flying = false, frame = null, began = 0, idle = null;
+
+    function parked() {
+      return {x: parseFloat(root.style.left) || 0, y: parseFloat(root.style.top) || 0};
+    }
+
+    function fly(now) {
+      if (!flying) return;
+      if (!began) began = now;
+      var t = (now - began) / 1000;
+      var w = root.offsetWidth, h = root.offsetHeight;
+      var home = parked();
+      var midX = (window.innerWidth - w) / 2;
+      var midY = (window.innerHeight - h) / 2;
+      var reachX = Math.max(40, midX - 26);
+      var reachY = Math.max(30, midY - 26);
+      /* a figure of eight: twice round the short way for once round the long */
+      var x = midX + Math.sin(t * 0.5) * reachX * 0.92;
+      var y = midY + Math.sin(t * 1.0 + 1.1) * reachY * 0.72;
+      var lift = Math.min(1, t / 1.6);          /* ease out of the corner */
+      dock.style.transform = "translate(" + ((x - home.x) * lift).toFixed(1) + "px,"
+        + ((y - home.y) * lift).toFixed(1) + "px) rotate("
+        + (Math.cos(t * 0.5) * 9).toFixed(1) + "deg)";
+      frame = window.requestAnimationFrame(fly);
+    }
+
+    function takeOff() {
+      if (!canFly || flying || !panel.hidden || from) return;
+      try {
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      } catch (e) { /* no matchMedia: fly */ }
+      flying = true;
+      began = 0;
+      root.classList.add("is-flying");
+      dock.style.transition = "none";
+      frame = window.requestAnimationFrame(fly);
+    }
+
+    /* Caught in mid-air, it stays where it was caught; left alone, it glides
+       back to the corner it took off from. */
+    function land(caught) {
+      if (!flying) return;
+      flying = false;
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = null;
+      root.classList.remove("is-flying");
+      if (caught) {
+        /* the flight is written to the dock, so the dock is where it looks
+           to be - the wrapper has not moved an inch */
+        var box = dock.getBoundingClientRect();
+        dock.style.transition = "none";
+        dock.style.transform = "";
+        putDock(box.left, box.top);
+      } else {
+        /* On its way home it is between the visitor and the page, and the
+           click that sent it home is usually the click they meant for
+           something underneath. So it stops taking clicks until it lands. */
+        root.classList.add("is-homing");
+        dock.style.transition = "transform .9s cubic-bezier(.22,.9,.3,1)";
+        dock.style.transform = "";
+        window.setTimeout(function () {
+          dock.style.transition = "";
+          root.classList.remove("is-homing");
+        }, 950);
+      }
+    }
+
+    function stirred() {
+      land(false);
+      window.clearTimeout(idle);
+      if (canFly && panel.hidden) idle = window.setTimeout(takeOff, IDLE);
+    }
+
+    if (canFly) {
+      ["mousemove", "mousedown", "keydown", "wheel", "touchstart", "focusin"]
+        .forEach(function (name) {
+          document.addEventListener(name, stirred, {passive: true});
+        });
+      idle = window.setTimeout(takeOff, IDLE);
+    }
 
     /* ------------------------------------------------ where the panel sits */
 
@@ -398,6 +492,8 @@
     /* ------------------------------------------------------------- opening */
 
     function open(quiet) {
+      land(false);
+      window.clearTimeout(idle);
       panel.hidden = false;
       root.classList.add("is-open");
       dock.setAttribute("aria-expanded", "true");
@@ -415,6 +511,10 @@
       root.classList.remove("is-open");
       dock.setAttribute("aria-expanded", "false");
       keep();
+      if (canFly) {
+        window.clearTimeout(idle);
+        idle = window.setTimeout(takeOff, IDLE);
+      }
     }
 
     document.getElementById("botClose").addEventListener("click", shut);

@@ -87,8 +87,24 @@ that was written for a single long-running process.
 
 ## RECO, the guide in the corner
 
+**RECO** is short for **recurring collection**, which is what the application
+does and what the mascot is drawn from: a card for a head, the billing calendar
+on its chest with the due day ringed, the fee as a coin on its antenna, and the
+year coming round again as the arrow sweeping over it.
+
+It is **teal on purpose**, and keeps its own colours (`--reco-*` in
+`app.css`) rather than the accent: a violet mascot on a violet page is a
+mascot nobody sees, and the accent itself can be changed on the Appearance
+screen. Only the cycle around it stays violet, to tie it back to the
+application.
+
 A mascot stands in the corner of every screen and of the sign-in page. **Drag it
-anywhere** and it stays there, page after page. Press it and a panel opens
+anywhere** and it stays there, page after page. The cycle behind it turns the
+whole time, slowly; and where the **sign-in page** has been still for three
+seconds it takes off and flies a long figure of eight round the screen, coming
+home the moment the visitor touches the mouse or the keyboard. It never does
+that inside the application, where it would be flying over somebody's work, and
+it does not do it at all for a browser set to reduce motion. Press it and a panel opens
 beside it - above, below or to the side, wherever there is room - with a few
 questions to start; each answer offers the questions that answer opens up, and
 anything can be typed instead. Every answer carries a *Thought for 12ms - 3
@@ -134,16 +150,16 @@ lines tall.
 
 ### The sample sheets
 
-| Sheet | What is on it |
+| Scenario | What is on it |
 | --- | --- |
 | **Single Card Holder** | The supplied workbook: one card through activation, a damaged card replaced, a renewal after expiry, a product upgrade and a downgrade, a temporary block, and a credit line that has run out. The Validation page compares against this one. |
-| **Card Lost** | The same card holder through a reported loss, then the same later scenarios. |
+| **Report Card Lost** | The same card holder through a reported loss, then the same later scenarios. |
 | **Credit Limit** | One card holder, one row, one calculation: the available credit limit has finished and the annual fee is force-posted. Nothing else is on the sheet. |
 | **Never Activated** | One card holder who is given a card and never activates it: three anniversaries, an expiry on an unused plastic, and a renewed card on the same PAN. Nothing is charged on any of it — and then the cases that follow: Case 1, the bank's calls bring the holder in on 1 Mar 2029 and the billing cycle day moves 5 → 10; Case 2, the holder calls Customer Care on 10 Feb 2028 to discontinue; Case 3, the card is lost before it is ever activated, replaced on a new PAN, and the second card's activation is charged as the first card's fee. |
 | **Hard Block Replacement** | A card holder of its own (C5120934): a declined deduction retried the next morning, the aging climbing row by row to score 8 / Doubtful (D/F) so the engine itself hard blocks the card, that card again with the aging back to Good and a replacement plastic owed, and the replacement that brings the card back — same anniversary, six years' validity, and the held fee collected on the billing-cycle day of the month it is activated in. |
-| **Lost and Dormant** | Two cases on one card holder, sharing an opening: C001 activates 12 Apr 2025 and pays that day. Case 4 — the card is lost two days later and never reported. Case 5 — no transaction for three months, so the card is dormanted. The annual fee runs on the configured schedule through both. |
+| **Card Lost and Dormant** | Two cases on one card holder, sharing an opening: C001 activates 12 Apr 2025 and pays that day. Case 4 — the card is lost two days later and never reported. Case 5 — no transaction for three months, so the card is dormanted. The annual fee runs on the configured schedule through both. |
 | **Fee Start Policy** | The two product-level rules side by side on the same facts: a card issued 20 Mar 2025 and activated 20 Mar 2028, read through a product that counts from issuance and collects every pending year, one that counts from the first activation and collects the upcoming year alone, and a reissued card whose fee is not held up by the plastic in the post. |
-| **Mixed 12 Holders** | Twelve cards in every state at once - running, lost, terminated, blocked, moving product - each priced from its own product profile. |
+| **Mixed 12 Card Holders** | Twelve cards in every state at once - running, lost, terminated, blocked, moving product - each priced from its own product profile. |
 | **Multiple Card Holders** | Fifteen cards across all five products, for a full scheduler run. |
 - **Recurring Fee Engine** — pick a processing date and run. Every record shows
   its decision and the flow steps it went through.

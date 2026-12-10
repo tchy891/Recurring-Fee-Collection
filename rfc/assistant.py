@@ -28,7 +28,9 @@ from html import escape
 import re
 
 BOT_NAME = "RECO"
-BOT_ROLE = "Annual fee guide"
+# What the name is short for. It is shown wherever the name is, because a
+# mascot called RECO means nothing until you are told once.
+BOT_ROLE = "Recurring collection"
 
 SCOPE_OUTSIDE = "outside"
 SCOPE_INSIDE = "inside"
@@ -297,16 +299,16 @@ TOPICS: tuple = (
             "- **Single card holder** - the supplied workbook: activation, a damaged card "
             "replaced, a renewal, an upgrade, a downgrade, a temporary block, a credit "
             "line that has run out. Validation compares against this one.",
-            "- **Card lost** - the same holder through a reported loss.",
+            "- **Report card lost** - the same holder through a reported loss.",
             "- **Credit limit** - one row: the available credit is finished and the fee is "
             "force-posted.",
             "- **Never activated** - a card switched on by nobody, and the three cases that "
             "follow it.",
             "- **Hard block replacement** - the aging climbing to a hard block, and the "
             "replacement that brings the card back.",
-            "- **Lost and dormant** - a loss never reported, and a card gone dormant.",
+            "- **Card lost and dormant** - a loss never reported, and a card gone dormant.",
             "- **Fee start policy** - the two product-level start rules on the same facts.",
-            "- **Mixed 12 holders** and **Multiple card holders** - a full scheduler run.",
+            "- **Mixed 12 card holders** and **Multiple card holder data** - a full scheduler run.",
             "Hover any button to see what is on that sheet before you load it.",
         ),
         suggests=("upload", "engine-screen", "test-hardblock", "rule-never"),
@@ -857,14 +859,16 @@ OPENERS = {
 
 GREETING = {
     SCOPE_OUTSIDE: (
-        "Hello. I am {name}, and I know this application - what it collects, how a "
-        "fee is worked out, and what happens to a card along the way.",
+        "Hello. I am {name} - short for **recurring collection** - and I know this "
+        "application: what it collects, how a fee is worked out, and what happens "
+        "to a card along the way.",
         "Out here I keep to how it works: no card holder, no sheet, no record. Pick "
         "a question, or type your own.",
     ),
     SCOPE_INSIDE: (
-        "Hello. I am {name}. Ask me about the business rules, the screens, the sample "
-        "sheets or how to test a case, and I will point you at the screen that shows it.",
+        "Hello. I am {name} - short for **recurring collection**. Ask me about the "
+        "business rules, the screens, the sample sheets or how to test a case, and "
+        "I will point you at the screen that shows it.",
         "Pick a question, or type your own.",
     ),
 }

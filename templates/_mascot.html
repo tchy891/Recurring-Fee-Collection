@@ -15,18 +15,22 @@
 {% macro mascot(size=34, cls="") %}
 <svg class="mascot {{ cls }}" viewBox="0 0 76 94" width="{{ size }}"
      height="{{ (size * 94 / 76)|round|int }}" aria-hidden="true" focusable="false">
-  <!-- the year coming round again, behind it all -->
-  <path class="mascot__orbit" d="M66 38a28 28 0 1 1-8.2-19.8"/>
-  <polygon class="mascot__tip" points="63.5 27.4 61 16.8 53 25"/>
+  <!-- the year coming round again: a wide arc clear of the head, with the
+       arrow still travelling at the end of it. Grouped, because the big one
+       turns it: a cycle that is drawn going round. -->
+  <g class="mascot__ring">
+    <path class="mascot__orbit" d="M12 59.9A34 34 0 1 1 64 59.9"/>
+    <polygon class="mascot__tip" points="60.2 64.5 69.2 61.6 61.4 55.2"/>
+  </g>
 
   <!-- the antenna, and the fee it carries -->
   <path class="mascot__stalk" d="M38 16v6"/>
   <circle class="mascot__coin" cx="38" cy="10.5" r="4.6"/>
   <path class="mascot__coinbar" d="M38 7.9v5.2"/>
 
-  <!-- the ears -->
-  <rect class="mascot__ear" x="6.5" y="38" width="6.5" height="15" rx="3.2"/>
-  <rect class="mascot__ear" x="63" y="38" width="6.5" height="15" rx="3.2"/>
+  <!-- the ears, kept short so the arc behind is never cut in half -->
+  <rect class="mascot__ear" x="6.6" y="40" width="6.5" height="11" rx="3.2"/>
+  <rect class="mascot__ear" x="62.9" y="40" width="6.5" height="11" rx="3.2"/>
 
   <!-- the head: the card, stripe and all -->
   <rect class="mascot__body" x="12" y="22" width="52" height="42" rx="13"/>
@@ -43,13 +47,17 @@
   <rect class="mascot__limb" x="10.5" y="68" width="6.5" height="14" rx="3.2"/>
   <rect class="mascot__limb" x="59" y="68" width="6.5" height="14" rx="3.2"/>
 
-  <!-- the chest: the chip on every card -->
+  <!-- the chest: a calendar with the billing day ringed, which is the whole
+       business in one mark - the day of the month the fee falls on, coming
+       round again every year -->
   <rect class="mascot__body" x="20" y="66" width="36" height="20" rx="7"/>
-  <rect class="mascot__chip" x="26" y="71" width="11" height="9" rx="2.2"/>
-  <path class="mascot__chipline" d="M31.5 71v9M26 75.5h11"/>
-  <circle class="mascot__dot" cx="44" cy="73.5" r="1.7"/>
-  <circle class="mascot__dot" cx="49.5" cy="73.5" r="1.7"/>
-  <path class="mascot__chipline" d="M43 79h8"/>
+  <rect class="mascot__cal" x="31.6" y="67.4" width="2.2" height="4" rx="1.1"/>
+  <rect class="mascot__cal" x="42.2" y="67.4" width="2.2" height="4" rx="1.1"/>
+  <rect class="mascot__cal" x="27" y="69.6" width="22" height="13.6" rx="2.8"/>
+  <rect class="mascot__page" x="27.9" y="74" width="20.2" height="8.3" rx="1.8"/>
+  <circle class="mascot__day" cx="38" cy="78.2" r="2.7"/>
+  <circle class="mascot__caldot" cx="32.1" cy="78.2" r="1.05"/>
+  <circle class="mascot__caldot" cx="43.9" cy="78.2" r="1.05"/>
 
   <!-- and it stands up -->
   <rect class="mascot__limb" x="25.5" y="86" width="10" height="6" rx="3"/>

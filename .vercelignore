@@ -15,6 +15,7 @@ requirements-streamlit.txt
 # Local tooling and screenshots.
 tools/
 Product Shots/
+Demo Video Shots/
 serve_live.py
 run_app.bat
 run_live.bat
