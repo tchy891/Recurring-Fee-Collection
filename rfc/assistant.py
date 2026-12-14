@@ -841,11 +841,18 @@ TOPICS: tuple = (
     Topic(
         key="appearance",
         question="Can I change how it looks?",
-        terms="appearance look theme dark light colour color font button shape style mascot",
+        terms=("appearance look theme dark light colour color font ink text "
+               "button shape style mascot background"),
         answer=(
-            "**Appearance**, under Tools: the theme colour, the font and the button "
-            "shape. Your choice follows your account, so every screen wears it - the "
+            "**Appearance**, under Tools: the theme colour, the font, the colour the "
+            "text is written in, the button shape and colour, and the page background. "
+            "Your choice follows your account, so every screen wears it - the "
             "sign-in page too.",
+            "Nothing you pick can make a page unreadable. A pale ink is darkened for "
+            "the light theme and a dark one lifted for the dark theme, and a bright "
+            "theme colour keeps its colour on a button but takes a darker version of "
+            "itself for links. Two of the colours offered are the KONA WebView API "
+            "Console's own, if you want the two tools to match.",
             "**Dark** and **Light** is the button at the top right. It follows your "
             "computer until you touch it.",
             "And me: I take a colour that stands clear of whichever theme colour you "

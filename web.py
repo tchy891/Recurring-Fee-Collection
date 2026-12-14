@@ -41,6 +41,18 @@ import io                                                     # noqa: E402
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("RFC_PORT", "8780"))
 
+# The recorded walk through the application, played on the way in. It is a big
+# file and it is not part of the code, so the page asks whether it is there
+# rather than assuming: a copy without it simply says so.
+DEMO_VIDEO = os.path.join(ROOT, "Annual Fee Recurring Engine - Product Demo.mp4")
+
+
+def demo_video_here() -> bool:
+    try:
+        return os.path.isfile(DEMO_VIDEO)
+    except OSError:
+        return False
+
 def _secret_key() -> str:
     """A signing key that outlives a restart.
 
@@ -1024,6 +1036,7 @@ def login_page():
             return redirect(target)
         flash(result.message, "error")
     return render_template("login.html", tab="signin",
+                           demo_video=demo_video_here(),
                            stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
 
 
@@ -1046,8 +1059,22 @@ def signup_page():
             return redirect(url_for("schedule_page"))
         flash(result.message, "error")
     return render_template("login.html", tab="signup",
+                           demo_video=demo_video_here(),
                            min_password=auth.MIN_PASSWORD,
                            stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
+
+
+@app.route("/media/demo.mp4")
+def demo_video():
+    """The demo film, streamed.
+
+    conditional=True is what lets the browser ask for a piece at a time, so a
+    seventy megabyte file starts playing straight away instead of being
+    downloaded first.
+    """
+    if not demo_video_here():
+        abort(404)
+    return send_file(DEMO_VIDEO, mimetype="video/mp4", conditional=True)
 
 
 @app.route("/assistant/ask", methods=["POST"])
@@ -2154,6 +2181,8 @@ def appearance_page():
                                  else request.form.get("button_color", "")),
                 "background": ("" if request.form.get("background_default") == "on"
                                else request.form.get("background", "")),
+                "font_color": ("" if request.form.get("font_color_default") == "on"
+                               else request.form.get("font_color", "")),
                 "font": request.form.get("font", ""),
                 "shape": request.form.get("shape", ""),
             })
@@ -2165,6 +2194,7 @@ def appearance_page():
                            summary=appearance.summary(prefs),
                            presets=appearance.ACCENT_PRESETS,
                            backgrounds=appearance.BACKGROUND_PRESETS,
+                           font_colours=appearance.FONT_COLOUR_PRESETS,
                            fonts=appearance.FONTS,
                            shapes=appearance.SHAPES)
 

@@ -53,6 +53,39 @@
     </div>
 
     <div class="panel">
+      <h4 style="margin-top:0">Font colour</h4>
+      <p class="page-sub" style="margin:0 0 12px">The ink for the whole page, darkened or lifted only to stay readable.</p>
+      <div class="check">
+        <input type="checkbox" id="font_color_default" name="font_color_default"
+               {% if summary.font_color_follows_theme %}checked{% endif %}
+               onchange="document.getElementById('font_color').disabled = this.checked;">
+        <label for="font_color_default">Use the theme&rsquo;s own ink</label>
+      </div>
+      <div class="swatches">
+        {% for value, name, blurb in font_colours %}
+          {% if value %}
+            <label class="swatch" style="--sw: {{ value }}">
+              <input type="radio" name="font_color_pick" value="{{ value }}"
+                     {% if prefs.font_color == value %}checked{% endif %}
+                     onclick="document.getElementById('font_color_default').checked = false;
+                              document.getElementById('font_color').disabled = false;
+                              document.getElementById('font_color').value = this.value;">
+              <span>{{ name }}<small>{{ blurb }}</small></span>
+            </label>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="row" style="margin-top:14px;max-width:420px">
+        <div class="field">
+          <label for="font_color">Or pick any colour</label>
+          <input type="color" id="font_color" name="font_color"
+                 value="{{ summary.font_color or '#221A2E' }}"
+                 {% if summary.font_color_follows_theme %}disabled{% endif %}>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
       <h4 style="margin-top:0">Button shape</h4>
       <div class="shapes">
         {% for key, (label, radius) in shapes.items() %}
@@ -67,9 +100,7 @@
 
     <div class="panel">
       <h4 style="margin-top:0">Background colour</h4>
-      <p class="page-sub" style="margin:0 0 12px">The page ground. Panels, rules and table
-         stripes are derived from it, so everything stays separated. Dark mode keeps the same
-         hue but takes it down to a readable near-black.</p>
+      <p class="page-sub" style="margin:0 0 12px">The page ground &mdash; panels, rules and stripes follow it, dark mode too.</p>
       <div class="check">
         <input type="checkbox" id="background_default" name="background_default"
                {% if summary.background_follows_theme %}checked{% endif %}
@@ -80,7 +111,7 @@
         {% for value, name, blurb in backgrounds %}
           {% if value %}
             <label class="swatch" style="--sw: {{ value }}">
-              <input type="radio" name="background" value="{{ value }}"
+              <input type="radio" name="background_pick" value="{{ value }}"
                      {% if prefs.background == value %}checked{% endif %}
                      onclick="document.getElementById('background_default').checked = false;
                               document.getElementById('background').disabled = false;
@@ -116,8 +147,7 @@
                  {% if summary.button_follows_accent %}disabled{% endif %}>
         </div>
       </div>
-      <p class="page-sub" style="margin:0">The label on a filled button switches between white
-         and near-black automatically, whichever reads better on the colour you choose.</p>
+      <p class="page-sub" style="margin:0">A filled button&rsquo;s label turns white or near-black, whichever reads.</p>
     </div>
 
     <div class="btn-row">
@@ -133,6 +163,7 @@
        (following the theme){% endif %} &middot;
        <b>Background</b> {% if summary.background_follows_theme %}theme default{% else %}{{ summary.background }}{% endif %} &middot;
        <b>Font</b> {{ summary.font_label }} &middot;
+       <b>Font colour</b> {% if summary.font_color_follows_theme %}theme default{% else %}{{ summary.font_color }}{% endif %} &middot;
        <b>Shape</b> {{ summary.shape_label }} ({{ summary.radius }})</p>
     <p class="page-sub" style="margin:6px 0 0">A link looks
        <a href="/appearance.html">like this</a>, and the buttons look like this:</p>

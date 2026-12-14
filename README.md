@@ -42,6 +42,31 @@ streamlit run app.py          # local
 python serve_live.py          # live
 ```
 
+## The way in
+
+`/login.html` is the home page. The pitch is on the left with the **product
+demo** directly under it, at the same width and edges, playing by itself, muted
+and looping, with the sound and a pause one press away. The sign-in card is on
+the right where it has always been - nothing to press first, the cursor is in
+the username field on arrival - standing level with the middle of the two.
+
+The frame is sized to the window: as wide as the pitch above it, 620px at most,
+and never taller than what is left under it, so the whole page - film, name and
+all - fits without scrolling on an ordinary screen. The **Create account** tab
+is the same page with a taller card, and still fits.
+
+The frame and the controls inside it are the **KONA WebView API Console's**,
+copied rule for rule from that stylesheet so the two tools read as one set: a
+16:9 picture with a 14px radius, the theme's own rule and shadow, the
+**browser's own control bar** for play, sound, position and full screen, and
+the name underneath - *Annual Fee Recurring Engine - a two-minute tour*. The
+film is served from
+`/media/demo.mp4`, a piece at a time, so it starts playing rather than
+downloading first, and it stops pulling data the moment the tab goes to the
+background. It is **not** in the deployment bundle -
+it is 68 MB - and a copy without it draws a note where the player would be
+instead of breaking.
+
 ## Accounts
 
 The sign-in page has **Sign in** and **Create account** tabs. Accounts live in
@@ -77,6 +102,42 @@ company's own TLS and access controls rather than a public tunnel.
 UI, fee calculation, the engine and the deduction records are kept in separate
 modules; nothing in `rfc/` imports Streamlit or Flask.
 
+## Appearance
+
+**Appearance**, under Tools, is saved against the account in
+`data/appearance.json` and worn by every screen, the sign-in page included.
+
+- **Theme colour** - seven named choices or any colour at all. Two of them are
+  the KONA WebView API Console's: **KONA Blue** `#0A6FB8` and **KONA Sky**
+  `#26A7FF`, the blue its banner is drawn in.
+- **Font** - seven typefaces, sans, serif and mono.
+- **Font colour** - the ink the whole application is written in. Headings and
+  the quieter lines are faded from it towards the page, so one choice carries
+  the lot. Five named inks, or any colour.
+- **Button shape**, **button colour** and **background colour** - as before,
+  with a **Console night** `#0A1620` ground to match the same console.
+
+Nothing chosen can make the application unreadable. A colour is moved only as
+far as it has to be, and only in the role where it would not work:
+
+- an **ink** is darkened on a light page and lifted on a dark one, against the
+  ground actually in use - a near-black background chosen for the light theme
+  counts as a dark page;
+- a **bright accent** keeps exactly its colour as a button fill and takes a
+  darker version of itself for links and headings;
+- the **label on a filled button** is white or near-black, whichever reads on
+  the colour underneath it.
+
+The sign-in page follows the **KONA WebView API Console's** own pattern: the
+second line of the headline and the three point icons take the **button
+colour**, and everything written - the first line, the points, the paragraph
+and the film's name - stays the theme's own ink. Where the button colour is
+too pale to be read on the page - a bright cyan on a white ground - those two
+take the nearest version of it that can be, and the button itself is left
+exactly as chosen (`--fill-ink`).
+
+Every pairing clears 4.5:1 against what it sits on, whatever is chosen.
+
 ## Hosting it
 
 `run_web.bat` is the local way in and nothing about it has changed. To put the
@@ -99,6 +160,25 @@ gold it carries on its antenna and calendar, then drawn at full saturation. A
 violet application gives a teal mascot, a rose one gives blue, a teal one gives
 violet. Only the cycle around it takes the accent itself, to tie it back to the
 application.
+
+**What it is glazed with is the button colour.** The body keeps its own hue,
+and over it sit a light sheen down the top of each piece, a glass edge and a
+soft reflection along the bottom in the **button colour** (`--reco-gloss`),
+and a halo in the same colour around the big one. Change the buttons and the
+shine on RECO changes with them, while the robot itself stays the colour that
+keeps it visible.
+
+When it takes off it **flies on its jets**: a plume under each foot and a
+smaller one under each hand, lit the moment it leaves the corner and out again
+the moment it lands. They are the button colour with a white core, each burning
+at its own rate so the four never pulse as one.
+
+And every few seconds a **shine runs down it**: a bar square to the diagonal
+that enters at the top corner of its head and leaves at the bottom corner of
+its feet, cut to the robot's own outline so none of it shows on the page. Only
+the free-standing one runs it - the small ones beside each answer keep theirs
+parked out of sight - it quickens while the pointer is on the mascot, and a
+browser set to reduce motion does not run it at all.
 
 A mascot stands in the corner of every screen and of the sign-in page. **Drag it
 anywhere** and it stays there, page after page. The cycle behind it turns the

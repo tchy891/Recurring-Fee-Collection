@@ -16,6 +16,8 @@
   --accent:#5B3F94;
   --accent-fill:#5B3F94;
   --accent-fill-hover:#49306F;
+  /* the button colour where it is written rather than filled */
+  --fill-ink:#5B3F94;
   --on-accent:#FFFFFF;
   --accent-ink:#3D2A66;
   --accent-glow:rgba(91,63,148,.30);
@@ -52,7 +54,10 @@
   --reco-ink:#12343A;
   --reco-gold:#E0A32A;
   --reco-ring:#5B3F94;
-  --reco-glow:rgba(50,167,189,.40);
+  /* the sheen and the halo: both the button's colour, so RECO is glazed in
+     whatever the buttons are wearing */
+  --reco-gloss:#846FAF;
+  --reco-glow:rgba(91,63,148,.34);
   /* Frosted panels. The first value is the plain fallback a browser without
      color-mix keeps; the second is the translucent one. */
   --glass-bg:var(--surface);
@@ -76,7 +81,8 @@
   --reco-ink:#0F292F;
   --reco-gold:#E8B14A;
   --reco-ring:#A595C4;
-  --reco-glow:rgba(90,187,206,.34);
+  --reco-gloss:#B19BE0;
+  --reco-glow:rgba(124,92,196,.40);
   --glass-bg:var(--surface);
   --glass-bg:color-mix(in srgb,var(--surface) 58%,transparent);
   --glass-line:var(--line-hover);
@@ -95,6 +101,7 @@
   --accent:#B89CF0;
   --accent-fill:#7C5CC4;
   --accent-fill-hover:#6B4CB0;
+  --fill-ink:#B89CF0;
   --on-accent:#FFFFFF;
   --accent-ink:#D6C6F8;
   --accent-glow:rgba(124,92,196,.40);
@@ -855,10 +862,12 @@ body.glass .card:hover{
 }
 
 /* ==========================================================================
-   The sign-in page: the pitch on the left, the door on the right.
+   The sign-in page: the pitch on the left with the film under it, and the
+   door on the right, stood against the middle of the two.
    ========================================================================== */
 body.gate{
-  min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px;
+  min-height:100vh;display:flex;align-items:center;justify-content:center;
+  padding:28px;
   background:
     radial-gradient(900px 430px at 14% -10%,var(--accent-ring),transparent 62%),
     radial-gradient(640px 420px at 96% 4%,var(--teal-bg),transparent 56%),
@@ -870,10 +879,51 @@ body.gate{
   overflow-x:hidden;
 }
 .gate__wrap{
-  display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:clamp(40px,8vw,140px);
+  display:grid;grid-template-columns:minmax(0,1fr) 410px;
+  /* The gap belongs between the two columns; the film under the pitch keeps
+     its own margin, so it does not end up a long way down the page. */
+  column-gap:clamp(28px,4vw,56px);row-gap:0;
   align-items:center;width:min(1120px,100%);
 }
-.gate__pitch{max-width:540px}
+/* The left column is the pitch with the film under it; the card is one tall
+   thing beside the pair, standing level with the middle of them. */
+.gate__pitch{grid-column:1;grid-row:1}
+.gate__card{grid-column:2;grid-row:1/span 2;align-self:center}
+
+/* ------------------------------------------------------------ the demo */
+/* The demo frame, and the controls inside it, are the WebView API Console's
+   own - copied rule for rule from that stylesheet so the two tools read as
+   one set. The control bar is the browser's: play, sound, position and full
+   screen all come from it. */
+.gate__demo{
+  grid-column:1;grid-row:2;
+  /* As wide as the pitch above it, and never so tall that the page runs off
+     the bottom of the window: what is left under the pitch, at 16 by 9. */
+  width:max(300px,min(620px,100%,calc((100vh - 500px) * 1.78)));
+  margin:clamp(14px,2.2vh,24px) 0 0;
+}
+.gate__video{
+  display:block;width:100%;aspect-ratio:16/9;border-radius:14px;
+  border:1px solid var(--line);background:var(--surface-3);
+  box-shadow:0 18px 44px var(--shadow-strong);
+}
+.gate__video:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.gate__demo-cap{
+  margin:10px 2px 0;font-size:12.4px;line-height:1.6;color:var(--muted);
+  display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;
+}
+.gate__demo-cap b{color:var(--text-soft);font-weight:800}
+.gate__demo-cap i{font-style:normal;color:var(--muted);opacity:.85}
+.gate__demo-fallback{margin:0;padding:18px;font-size:13px;color:var(--text-soft)}
+.gate__demo-fallback a{color:var(--accent);font-weight:700}
+
+.player--none{display:flex;align-items:center;justify-content:center;
+  min-height:240px;padding:28px;text-align:center;color:var(--text-soft);
+  background:var(--surface-2);border:1px solid var(--line);border-radius:14px}
+.player--none code{font:12px var(--mono);color:var(--accent)}
+
+.gate__pitch{max-width:620px}
+.gate__head{font-size:clamp(30px,3vw,42px)}
 .gate__brand{display:flex;align-items:center;gap:11px;margin-bottom:22px}
 .gate__badge{
   width:40px;height:40px;border-radius:12px;display:flex;align-items:center;
@@ -889,7 +939,7 @@ body.gate{
   letter-spacing:-.6px;color:var(--text);padding-bottom:2px;
 }
 .gate__head span{white-space:nowrap}
-.gate__head em{font-style:normal;color:var(--accent)}
+.gate__head em{font-style:normal;color:var(--fill-ink)}
 .gate__sub{margin:0 0 26px;font-size:14px;line-height:1.65;color:var(--text-soft);max-width:410px}
 
 .gate__points{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:15px}
@@ -899,7 +949,7 @@ body.gate{
 }
 .gate__points li b{color:var(--text);font-weight:800}
 .gate__points svg{
-  width:19px;height:19px;flex:0 0 auto;color:var(--accent);padding:8px;box-sizing:content-box;
+  width:19px;height:19px;flex:0 0 auto;color:var(--fill-ink);padding:8px;box-sizing:content-box;
   background:var(--glass-bg);border:1px solid var(--glass-line);border-radius:11px;
   -webkit-backdrop-filter:blur(10px) saturate(150%);
   backdrop-filter:blur(10px) saturate(150%);
@@ -944,7 +994,11 @@ body.gate{
 .gate__go{width:100%;margin-top:4px;padding:11px;border-radius:var(--btn-radius)}
 
 @media (max-width:980px){
-  .gate__wrap{grid-template-columns:minmax(0,1fr);gap:28px;width:min(420px,100%)}
+  /* Stacked: the pitch, the card, then the film, each the same width. */
+  .gate__wrap{grid-template-columns:minmax(0,1fr);gap:28px;width:min(560px,100%)}
+  .gate__pitch,.gate__card,.gate__demo{grid-column:auto;grid-row:auto}
+  .gate__card{width:100%;margin:0 auto}
+  .gate__demo{width:100%;margin-top:0}
   .gate__pitch{max-width:none}
   .gate__head{font-size:26px}
   .gate__head span{white-space:normal}
@@ -1008,6 +1062,27 @@ body.gate{
 .mascot__coin{fill:var(--reco-gold)}
 .mascot__coinbar{stroke:#FFF;stroke-width:1.6;stroke-linecap:round;opacity:.9}
 .mascot__body{fill:var(--reco-skin)}
+/* The glaze: white down the top of a piece, the button's colour caught along
+   the bottom edge, and one small highlight where the light lands. */
+.mascot__gloss-a{stop-color:#FFF;stop-opacity:.42}
+.mascot__gloss-b{stop-color:#FFF;stop-opacity:0}
+.mascot__rim-a{stop-color:var(--reco-gloss);stop-opacity:.72}
+.mascot__rim-b{stop-color:var(--reco-gloss);stop-opacity:0}
+.mascot__edge{fill:none;stroke:var(--reco-gloss);stroke-width:1.5;opacity:.62}
+/* The jets. Nothing of them is on the page until it takes off, and each one
+   burns at its own rate, so the four never pulse as one. */
+.mascot__haze{fill:var(--reco-gloss);opacity:.3;filter:blur(1.4px)}
+.mascot__gas{fill:var(--reco-gloss);opacity:.6}
+.mascot__flame{fill:#FFF;opacity:.85}
+.mascot__jet{opacity:0;transform-box:fill-box;transform-origin:center top;
+  transform:scaleY(.4);filter:blur(.8px);
+  transition:opacity .2s ease,transform .2s ease}
+/* the travelling shine: a white core with the button's colour either side of
+   it, parked off the top corner until it runs */
+.mascot__sweep-edge{stop-color:var(--reco-gloss);stop-opacity:0}
+.mascot__sweep-side{stop-color:var(--reco-gloss);stop-opacity:.28}
+.mascot__sweep-core{stop-color:#FFF;stop-opacity:.72}
+.mascot__sweep{transform:translateX(-68px)}
 .mascot__stripe{stroke:rgba(255,255,255,.34);stroke-width:3.4;stroke-linecap:round}
 .mascot__visor{fill:var(--reco-visor)}
 .mascot__ear,.mascot__limb{fill:var(--reco-shade)}
@@ -1029,8 +1104,21 @@ body.gate{
   drop-shadow(0 0 16px var(--reco-glow)) drop-shadow(0 0 30px var(--reco-glow))}
 .mascot--big .mascot__ring{transform-box:view-box;transform-origin:38px 38px;
   animation:reco-spin 16s linear infinite}
+/* Only the free-standing one runs the shine; the little ones beside what it
+   says keep theirs parked, where it cannot be seen. */
+.mascot--big .mascot__sweep{animation:reco-sweep 5s ease-in-out infinite}
+.bot__dock:hover .mascot--big .mascot__sweep{animation-duration:2.6s}
+@keyframes reco-sweep{
+  0%,66%{transform:translateX(-68px)}
+  97%,100%{transform:translateX(68px)}
+}
 .bot__dock:hover .mascot--big .mascot__ring{animation-duration:5s}
 .bot.is-flying .mascot__ring{animation-duration:2.6s}
+.bot.is-flying .mascot__jet,.bot.is-homing .mascot__jet{
+  opacity:1;animation:reco-thrust .19s ease-in-out infinite alternate}
+.bot.is-flying .mascot__jet--hand,.bot.is-homing .mascot__jet--hand{
+  animation-duration:.26s}
+@keyframes reco-thrust{from{transform:scaleY(.7)}to{transform:scaleY(1.12)}}
 @keyframes reco-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 .mascot--big .mascot__eye,.mascot--big .mascot__pupil,.mascot--big .mascot__spark{
   transform-box:fill-box;transform-origin:center;
@@ -1210,7 +1298,8 @@ body.gate{
 }
 @media (prefers-reduced-motion:reduce){
   .mascot--big .mascot__eye,.mascot--big .mascot__pupil,.mascot--big .mascot__spark,
-  .mascot--big .mascot__ring,.bot__dots i{animation:none}
+  .mascot--big .mascot__ring,.mascot--big .mascot__sweep,.bot__dots i{animation:none}
+  .mascot__jet{animation:none}
   .bot__dock,.bot__hint{transition:none}
 }
 

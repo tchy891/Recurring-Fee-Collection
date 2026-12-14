@@ -85,7 +85,7 @@
     </ul>
   </section>
 
-  <!-- the door, on the right -->
+  <!-- the door, on the right, where it has always been -->
   <section class="gate__card">
     {% if tab == 'signup' %}
       <h2 class="gate__welcome">Create your account</h2>
@@ -149,12 +149,64 @@
         <button class="btn btn--primary gate__go" type="submit">Sign in</button>
       </form>
     {% endif %}
-
   </section>
+
+  <!-- and what it actually does, playing under the pitch -->
+    {% if demo_video %}
+    {# The frame and the controls inside it are the WebView API Console's,
+       so the two tools look like one set. The browser's own control bar
+       carries play, the sound, the position and full screen. #}
+    <figure class="gate__demo">
+      <video class="gate__video" id="demoVideo" controls autoplay muted loop
+             playsinline preload="auto"
+             aria-label="A two-minute tour of the Annual Fee Recurring Engine">
+        <source src="/media/demo.mp4" type="video/mp4">
+        <p class="gate__demo-fallback">
+          This browser cannot play the tour.
+          <a href="/media/demo.mp4" download>Download it instead</a>.
+        </p>
+      </video>
+      <figcaption class="gate__demo-cap">
+        <b>Annual Fee Recurring Engine &mdash; a two-minute tour</b>
+      </figcaption>
+    </figure>
+    {% else %}
+    <div class="gate__demo player--none">
+      <p>The product demo is not on this copy.<br>
+        <small>Drop <code>Annual Fee Recurring Engine - Product Demo.mp4</code> in the
+          project folder and it plays here.</small></p>
+    </div>
+    {% endif %}
 
 </main>
 
 {% include "_toasts.html" %}
 {% include "_bot.html" %}
+
+<script>
+  /* The film plays itself, quietly, the moment the page opens - everything
+     else about it is the browser's own control bar. */
+  (function () {
+    var film = document.getElementById("demoVideo");
+    if (!film) return;
+
+    /* A tab nobody is looking at should not be pulling a film down the wire.
+       It stops when the page goes away and picks up where it was. */
+    var stoppedByUs = false;
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        if (!film.paused) { stoppedByUs = true; film.pause(); }
+      } else if (stoppedByUs) {
+        stoppedByUs = false;
+        film.play();
+      }
+    });
+
+    /* Where a browser will not start it on its own, its own play button is
+       already on the frame - nothing more to do. */
+    var started = film.play();
+    if (started && started.catch) started.catch(function () { /* their call */ });
+  })();
+</script>
 </body>
 </html>

@@ -13,8 +13,41 @@
    beside what it says.
    -------------------------------------------------------------------------- #}
 {% macro mascot(size=34, cls="") %}
+{# Each drawing carries its own two gradients: the sheen down the top of a
+   piece, and the button colour catching the bottom edge. The ids are keyed to
+   the size, so the big one and the little ones never borrow each other's. #}
+{% set uid = "reco" ~ size %}
 <svg class="mascot {{ cls }}" viewBox="0 0 76 94" width="{{ size }}"
      height="{{ (size * 94 / 76)|round|int }}" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="{{ uid }}-gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop class="mascot__gloss-a" offset="0"/>
+      <stop class="mascot__gloss-b" offset=".46"/>
+    </linearGradient>
+    <linearGradient id="{{ uid }}-rim" x1="0" y1="1" x2="0" y2="0">
+      <stop class="mascot__rim-a" offset="0"/>
+      <stop class="mascot__rim-b" offset=".36"/>
+    </linearGradient>
+    <linearGradient id="{{ uid }}-sweep" x1="0" y1="0" x2="1" y2="0">
+      <stop class="mascot__sweep-edge" offset="0"/>
+      <stop class="mascot__sweep-side" offset=".34"/>
+      <stop class="mascot__sweep-core" offset=".5"/>
+      <stop class="mascot__sweep-side" offset=".66"/>
+      <stop class="mascot__sweep-edge" offset="1"/>
+    </linearGradient>
+    {# the robot's own outline, so the shine is only ever on the robot #}
+    <clipPath id="{{ uid }}-shape">
+      <rect x="12" y="22" width="52" height="42" rx="13"/>
+      <rect x="6.6" y="40" width="6.5" height="11" rx="3.2"/>
+      <rect x="62.9" y="40" width="6.5" height="11" rx="3.2"/>
+      <rect x="20" y="66" width="36" height="20" rx="7"/>
+      <rect x="10.5" y="68" width="6.5" height="14" rx="3.2"/>
+      <rect x="59" y="68" width="6.5" height="14" rx="3.2"/>
+      <rect x="25.5" y="86" width="10" height="6" rx="3"/>
+      <rect x="40.5" y="86" width="10" height="6" rx="3"/>
+      <circle cx="38" cy="10.5" r="4.6"/>
+    </clipPath>
+  </defs>
   <!-- the year coming round again: a wide arc clear of the head, with the
        arrow still travelling at the end of it. Grouped, because the big one
        turns it: a cycle that is drawn going round. -->
@@ -32,8 +65,13 @@
   <rect class="mascot__ear" x="6.6" y="40" width="6.5" height="11" rx="3.2"/>
   <rect class="mascot__ear" x="62.9" y="40" width="6.5" height="11" rx="3.2"/>
 
-  <!-- the head: the card, stripe and all -->
+  <!-- the head: the card, stripe and all, under glass -->
   <rect class="mascot__body" x="12" y="22" width="52" height="42" rx="13"/>
+  <rect class="mascot__rim" x="12" y="22" width="52" height="42" rx="13"
+        fill="url(#{{ uid }}-rim)"/>
+  <rect class="mascot__gloss" x="12" y="22" width="52" height="42" rx="13"
+        fill="url(#{{ uid }}-gloss)"/>
+  <rect class="mascot__edge" x="12.9" y="22.9" width="50.2" height="40.2" rx="12.2"/>
   <path class="mascot__stripe" d="M15 31.5h46"/>
   <rect class="mascot__visor" x="18" y="36" width="40" height="22" rx="10"/>
   <circle class="mascot__eye" cx="29.5" cy="46" r="6.2"/>
@@ -51,6 +89,11 @@
        business in one mark - the day of the month the fee falls on, coming
        round again every year -->
   <rect class="mascot__body" x="20" y="66" width="36" height="20" rx="7"/>
+  <rect class="mascot__rim" x="20" y="66" width="36" height="20" rx="7"
+        fill="url(#{{ uid }}-rim)"/>
+  <rect class="mascot__gloss" x="20" y="66" width="36" height="20" rx="7"
+        fill="url(#{{ uid }}-gloss)"/>
+  <rect class="mascot__edge" x="20.8" y="66.8" width="34.4" height="18.4" rx="6.3"/>
   <rect class="mascot__cal" x="31.6" y="67.4" width="2.2" height="4" rx="1.1"/>
   <rect class="mascot__cal" x="42.2" y="67.4" width="2.2" height="4" rx="1.1"/>
   <rect class="mascot__cal" x="27" y="69.6" width="22" height="13.6" rx="2.8"/>
@@ -62,5 +105,38 @@
   <!-- and it stands up -->
   <rect class="mascot__limb" x="25.5" y="86" width="10" height="6" rx="3"/>
   <rect class="mascot__limb" x="40.5" y="86" width="10" height="6" rx="3"/>
+
+  <!-- what it flies on: a jet under each foot and a smaller one under each
+       hand, lit only while it is in the air -->
+  <g transform="translate(30.5 92)"><g class="mascot__jet">
+    <ellipse class="mascot__haze" cx="0" cy="6.4" rx="5.1" ry="7.6"/>
+    <path class="mascot__gas" d="M-4.4 0C-4 6-2 10.4 0 14.4 2 10.4 4 6 4.4 0Z"/>
+    <path class="mascot__flame" d="M-2.2 0C-2 4.2-1 6.9 0 10.2 1 6.9 2 4.2 2.2 0Z"/>
+  </g></g>
+  <g transform="translate(45.5 92)"><g class="mascot__jet">
+    <ellipse class="mascot__haze" cx="0" cy="6.4" rx="5.1" ry="7.6"/>
+    <path class="mascot__gas" d="M-4.4 0C-4 6-2 10.4 0 14.4 2 10.4 4 6 4.4 0Z"/>
+    <path class="mascot__flame" d="M-2.2 0C-2 4.2-1 6.9 0 10.2 1 6.9 2 4.2 2.2 0Z"/>
+  </g></g>
+  <g transform="translate(13.75 82) scale(.76)"><g class="mascot__jet mascot__jet--hand">
+    <ellipse class="mascot__haze" cx="0" cy="6.4" rx="5.1" ry="7.6"/>
+    <path class="mascot__gas" d="M-4.4 0C-4 6-2 10.4 0 14.4 2 10.4 4 6 4.4 0Z"/>
+    <path class="mascot__flame" d="M-2.2 0C-2 4.2-1 6.9 0 10.2 1 6.9 2 4.2 2.2 0Z"/>
+  </g></g>
+  <g transform="translate(62.25 82) scale(.76)"><g class="mascot__jet mascot__jet--hand">
+    <ellipse class="mascot__haze" cx="0" cy="6.4" rx="5.1" ry="7.6"/>
+    <path class="mascot__gas" d="M-4.4 0C-4 6-2 10.4 0 14.4 2 10.4 4 6 4.4 0Z"/>
+    <path class="mascot__flame" d="M-2.2 0C-2 4.2-1 6.9 0 10.2 1 6.9 2 4.2 2.2 0Z"/>
+  </g></g>
+
+  <!-- the light running over the glass: a bar square to the diagonal, sliding
+       from the top corner of the head to the bottom corner of its feet, cut to
+       the robot's outline so nothing of it shows on the page -->
+  <g class="mascot__glare" clip-path="url(#{{ uid }}-shape)">
+    <g transform="translate(38 47) rotate(45)">
+      <rect class="mascot__sweep" x="-13" y="-95" width="26" height="190"
+            fill="url(#{{ uid }}-sweep)"/>
+    </g>
+  </g>
 </svg>
 {% endmacro %}
