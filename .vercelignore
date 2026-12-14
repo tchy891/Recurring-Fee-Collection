@@ -35,3 +35,6 @@ render.yaml
 data/users.json
 data/appearance.json
 data/secret.key
+
+# The handoff pack: documentation and checks, not application code.
+handoff/

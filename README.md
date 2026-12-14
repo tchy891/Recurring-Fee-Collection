@@ -138,6 +138,15 @@ exactly as chosen (`--fill-ink`).
 
 Every pairing clears 4.5:1 against what it sits on, whatever is chosen.
 
+## Handing it on
+
+[`handoff/`](handoff/) is a pack for standing this project up again somewhere
+else: the environment and how to run it, the project structure, the
+architecture and house style, the business rules, the screens and the
+appearance system, RECO, the data and the sample sheets, the 22 verification
+suites, and a step-by-step rebuild plan with an acceptance check per step.
+Start at [handoff/README.md](handoff/README.md).
+
 ## Hosting it
 
 `run_web.bat` is the local way in and nothing about it has changed. To put the
