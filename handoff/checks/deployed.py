@@ -17,6 +17,7 @@ works where it is hosted. It creates nothing and deletes nothing.
 from __future__ import annotations
 
 import http.cookiejar
+import json
 import re
 import sys
 import urllib.error
@@ -91,6 +92,30 @@ def main():
     password = sys.argv[3] if len(sys.argv) > 3 else ""
 
     pg = Browser(base)
+    print()
+    print("== 0. What this deployment is")
+    status, headers, body = pg.get("/health.json")
+    told = {}
+    if status == 200:
+        try:
+            told = json.loads(body.decode("utf-8", "replace"))
+        except ValueError:
+            told = {}
+    if told:
+        print("   serverless %s | accounts: %s | sessions: %s | film: %s"
+              % (told.get("serverless"), told.get("accounts"),
+                 told.get("sessions"), told.get("film")))
+        check("accounts made here will outlive the instance that made them",
+              told.get("accounts") != "this instance only", True)
+        if told.get("accounts") == "this instance only":
+            note("this is why an account can be made, used, and then not "
+                 "recognised: it was written to a folder belonging to one "
+                 "instance. Connect a key/value store (Vercel: Storage -> "
+                 "Upstash Redis) and redeploy.")
+    else:
+        note("no /health.json on this deployment - it is running a build from "
+             "before that existed. Redeploy to get the rest of this check.")
+
     print()
     print("== 1. The way in answers")
     status, page = pg.page("/login.html")
@@ -200,6 +225,9 @@ def main():
 
         print()
         print("== 6. And it outlives the instance that answered")
+        if told.get("accounts") == "shared store":
+            note("accounts are in the shared store, so this is a real test of "
+                 "it rather than of one instance's luck.")
         # A second browser, with no cookie of the first one's. If the accounts
         # live only in one instance's temporary folder, this is where it shows.
         again = Browser(base)

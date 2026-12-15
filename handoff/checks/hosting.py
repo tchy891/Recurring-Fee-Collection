@@ -115,6 +115,7 @@ check("the function is given room to run",
 
 print()
 print("== Imported, not run: a host never calls main()")
+import web                                                   # noqa: E402
 import wsgi                                                  # noqa: E402
 from rfc import auth, kv, runtime, sessions                  # noqa: E402
 
@@ -131,6 +132,59 @@ def _demo_allowed_with_flag():
     finally:
         os.environ.pop("RFC_NO_DEMO_ACCOUNTS", None)
 
+
+print()
+print("== Finding the store the host set up")
+# Vercel lets whoever connects a store choose the prefix its variables get.
+# A store connected under a name this code did not know about was a store it
+# never used - and accounts quietly went on being written to a folder that
+# does not outlive the instance.
+for pair in (("KV_REST_API_URL", "KV_REST_API_TOKEN"),
+             ("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"),
+             ("STORAGE_KV_REST_API_URL", "STORAGE_KV_REST_API_TOKEN"),
+             ("ANYTHING_OF_MY_OWN_REST_URL", "ANYTHING_OF_MY_OWN_REST_TOKEN")):
+    os.environ[pair[0]] = "https://example.upstash.io/"
+    os.environ[pair[1]] = "a-token"
+    try:
+        check("a store set up as %s is found" % pair[0],
+              (kv.available(), kv.credentials()),
+              (True, ("https://example.upstash.io", "a-token")))
+    finally:
+        os.environ.pop(pair[0], None)
+        os.environ.pop(pair[1], None)
+
+os.environ["REDIS_URL"] = "redis://user:secret@host:6379"
+os.environ["REDIS_TOKEN"] = "a-token"
+try:
+    check("a redis:// address is not mistaken for a REST one", kv.available(), False)
+finally:
+    os.environ.pop("REDIS_URL", None)
+    os.environ.pop("REDIS_TOKEN", None)
+check("and with nothing set there is no store", kv.available(), False)
+
+print()
+print("== It says where the accounts are, rather than leaving it to be found out")
+check("on a machine of its own", web.accounts_kept(), "this machine")
+os.environ["RFC_SERVERLESS"] = "1"
+try:
+    runtime.reset_for_tests()
+    check("on a host with no store, which is the case that loses them",
+          web.accounts_kept(), "this instance only")
+    os.environ["KV_REST_API_URL"] = "https://example.upstash.io"
+    os.environ["KV_REST_API_TOKEN"] = "a-token"
+    check("and on a host with one", web.accounts_kept(), "shared store")
+finally:
+    for name in ("RFC_SERVERLESS", "KV_REST_API_URL", "KV_REST_API_TOKEN"):
+        os.environ.pop(name, None)
+    runtime.reset_for_tests()
+
+with web.app.test_client() as cl:
+    told = json.loads(cl.get("/health.json").get_data(as_text=True))
+check("and anyone can ask it, without signing in",
+      (told["ok"], told["accounts"], told["serverless"]),
+      (True, "this machine", False))
+check("without giving away a thing about who has an account",
+      ("admin" in json.dumps(told), "users" in json.dumps(told)), (False, False))
 
 print()
 print("== Who can sign in on a public URL")

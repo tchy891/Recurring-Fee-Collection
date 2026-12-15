@@ -28,10 +28,37 @@ TIMEOUT = 4.0
 # what this instance can do on its own.
 FAILED = object()
 
-# The names the hosts use for the same two values.
+# The names the hosts use for the same two values. Anything else is found by
+# looking, which is what _found_in_environment() below does.
 _NAME_PAIRS = (("KV_REST_API_URL", "KV_REST_API_TOKEN"),
                ("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"),
                ("RFC_REDIS_REST_URL", "RFC_REDIS_REST_TOKEN"))
+
+
+def _found_in_environment() -> tuple:
+    """Any REST url and token a host has set under a name of its own.
+
+    Vercel lets the person connecting a store choose the prefix its variables
+    are given, so KV_REST_API_URL is only the commonest of many names, and a
+    store connected under any other one would have gone unnoticed - the app
+    would have quietly kept its accounts in a folder that does not outlive the
+    instance that wrote them.
+
+    Anything whose name ends in _URL and carries REST in it is a candidate,
+    paired with the same name ending in _TOKEN. The REST part matters: a
+    REDIS_URL is a redis:// connection string, which is a different protocol
+    and no use over HTTP.
+    """
+    for name, value in sorted(os.environ.items()):
+        url = (value or "").strip()
+        if not name.endswith("_URL") or "REST" not in name.upper():
+            continue
+        if not url.lower().startswith("http"):
+            continue
+        token = os.environ.get(name[:-4] + "_TOKEN", "").strip()
+        if token:
+            return url.rstrip("/"), token
+    return "", ""
 
 
 def credentials() -> tuple:
@@ -41,7 +68,7 @@ def credentials() -> tuple:
         token = os.environ.get(token_key, "").strip()
         if url and token:
             return url.rstrip("/"), token
-    return "", ""
+    return _found_in_environment()
 
 
 def available() -> bool:

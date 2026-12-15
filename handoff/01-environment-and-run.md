@@ -107,7 +107,7 @@ has to create an account instead.
 | `RFC_NO_DEMO_ACCOUNTS` | unset | `1` stops `admin` / `operator` being created at all. |
 | `RFC_DEMO_URL` | unset | Where the home page plays the product demo from, for a copy that does not carry the 68 MB file. |
 | `RFC_DATA_DIR` | `./data` | Where state is written when the folder beside the code is read-only. |
-| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | unset | An Upstash-style Redis REST store, used for accounts and session state on a serverless host. Vercel's marketplace sets these. |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | unset | An Upstash-style Redis REST store, used for accounts and session state on a serverless host. Vercel's marketplace sets these. Any pair of names ending `..._REST..._URL` / `..._REST..._TOKEN` is found, whatever prefix the host chose. |
 
 `reference/DEPLOY.md` is the full account of hosting, including what a
 serverless host does to a stateful application and how this one answers it.

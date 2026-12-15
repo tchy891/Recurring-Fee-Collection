@@ -113,6 +113,28 @@ connected to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`
 by itself; the app finds them and uses them. Nothing to install — it is plain
 HTTP, written in `rfc/kv.py`.
 
+### Is it connected? Ask the deployment
+
+`https://<your-project>.vercel.app/health.json` answers without signing in:
+
+```json
+{"ok": true, "serverless": true, "accounts": "shared store",
+ "sessions": "redis", "film": true}
+```
+
+`"accounts": "shared store"` is what you want. **`"this instance only"` is the
+state where an account can be created, used, and then not recognised a minute
+later** - it was written to a folder belonging to the instance that made it,
+and the next request was answered by another one. Connect the store and
+redeploy.
+
+The sidebar says the same thing on every screen, under ACCOUNTS.
+
+Vercel lets you choose the prefix a store's variables are given, so the names
+are not always `KV_REST_API_*`. Any pair whose names end in `..._REST..._URL`
+and `..._REST..._TOKEN` is found. A `REDIS_URL` on its own is not enough: that
+is a `redis://` connection string, and this talks to the store over HTTP.
+
 With a store configured:
 
 - every browser's working state lives in it, so any instance can answer any

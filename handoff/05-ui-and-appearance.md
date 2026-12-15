@@ -16,6 +16,7 @@
 | `/account.html` | **My Account** | Name, and a password change. |
 | `/download/<kind>.csv` | — | Schedule or deduction records as CSV. |
 | `/assistant/ask` | — | RECO's answer endpoint (POST, question capped at 600 characters). |
+| `/health.json` | — | What this copy is, without signing in: serverless or not, where accounts are kept, which session store, whether the film is playing. No account or card holder data. |
 | `/demo.mp4` | — | The demo film, streamed with Range support so it starts playing rather than downloading. It lives in `public/`, so a host serves it from its CDN and the application is never asked. `/media/demo.mp4` still answers, for anything that remembers the old path. |
 
 **Sidebar**, in this order: *MODULES* — Card Holders Fee Schedule, Recurring

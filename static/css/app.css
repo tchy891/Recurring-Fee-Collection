@@ -212,6 +212,8 @@ a{color:var(--accent)}
   color:var(--muted)}
 .env__row{display:flex;gap:7px;align-items:center;margin-top:5px}
 .env__row b{color:var(--text-soft);font-weight:700}
+/* where accounts live, when the answer is one that loses them */
+.env__row b.env__warn{color:var(--bad)}
 .env .dot{width:7px;height:7px;border-radius:50%;background:var(--accent-fill);flex:0 0 auto}
 
 /* ----------------------------------------------------------- main + topbar */

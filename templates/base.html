@@ -173,6 +173,11 @@
       <div class="env__row"><i class="dot"></i> SCHEDULES <b>{{ schedule_count }}</b></div>
       <div class="env__row"><i class="dot"></i> DEDUCTIONS <b>{{ deduction_count }}</b></div>
       <div class="env__row"><i class="dot"></i> MODE <b>{% if public_mode %}Live{% else %}Local{% endif %}</b></div>
+      {# Where an account made here lives. "this instance only" is the one
+         worth seeing: it means a new account will not survive the instance
+         that made it, and a key/value store is what fixes that. #}
+      <div class="env__row"><i class="dot"></i> ACCOUNTS
+        <b{% if accounts_kept == "this instance only" %} class="env__warn"{% endif %}>{{ accounts_kept|capitalize }}</b></div>
     </div>
   </aside>
 

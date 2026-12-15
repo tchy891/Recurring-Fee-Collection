@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rfc import appearance                                    # noqa: E402
 from rfc import assistant as assistant_mod                    # noqa: E402
 from rfc import auth                                          # noqa: E402
+from rfc import kv as kv_mod                                  # noqa: E402
 from rfc import runtime                                       # noqa: E402
 from rfc import scenario as scenario_mod                      # noqa: E402
 from rfc import sessions as sessions_mod                      # noqa: E402
@@ -57,6 +58,19 @@ DEMO_VIDEO_OLD = os.path.join(ROOT, "Annual Fee Recurring Engine - Product Demo.
 # And a film kept somewhere else entirely - Blob, a bucket, another CDN - is
 # named here. Set, it is what the page plays, whatever is on disk.
 DEMO_VIDEO_URL = os.environ.get("RFC_DEMO_URL", "").strip()
+
+
+def accounts_kept() -> str:
+    """Where an account made on this copy actually lives.
+
+    Three answers, and only one of them is a problem: a serverless host with
+    no key/value store writes accounts to a folder that belongs to the
+    instance that made them, so the next instance has never heard of them -
+    somebody registers, signs out, and cannot sign back in.
+    """
+    if kv_mod.available():
+        return "shared store"
+    return "this instance only" if runtime.on_serverless() else "this machine"
 
 
 def demo_video_file() -> str:
@@ -298,6 +312,7 @@ def inject_globals() -> dict:
         "schedule_count": len(store.schedule) if store else 0,
         "deduction_count": len(store.deductions) if store else 0,
         "public_mode": auth.is_public_mode(),
+        "accounts_kept": accounts_kept(),
         "appearance_css": appearance.css(appearance.get(user)) if user else "",
         "initials": _initials(session.get("full_name") or user or ""),
         "last_action": data.get("last_action"),
@@ -1117,6 +1132,23 @@ def demo_video():
     if not film:
         abort(404)
     return send_file(film, mimetype="video/mp4", conditional=True)
+
+
+@app.route("/health.json")
+def health():
+    """What a deployment is, in one request, without signing in.
+
+    No account data and no card holder data: where this copy keeps accounts
+    and sessions, whether it is serverless, and whether the film is playing.
+    It is what tells somebody why an account they made has disappeared.
+    """
+    return jsonify({
+        "ok": True,
+        "serverless": runtime.on_serverless(),
+        "accounts": accounts_kept(),
+        "sessions": SESSION_STORE.name,
+        "film": bool(demo_video_src()),
+    })
 
 
 @app.route("/assistant/ask", methods=["POST"])
