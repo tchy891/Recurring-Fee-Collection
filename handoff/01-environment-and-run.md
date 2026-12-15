@@ -103,7 +103,9 @@ has to create an account instead.
 | --- | --- | --- |
 | `RFC_PORT` | `8780` | The port `python web.py` listens on. |
 | `RFC_SECRET_KEY` | generated | Cookie signing key. Set it on a host with more than one instance. |
-| `RFC_PUBLIC` | unset | `1` forces public mode: demo logins off. |
+| `RFC_PUBLIC` | unset | `1` forces public mode: the page says so, and an account still on its shipped password is refused. |
+| `RFC_NO_DEMO_ACCOUNTS` | unset | `1` stops `admin` / `operator` being created at all. |
+| `RFC_DEMO_URL` | unset | Where the home page plays the product demo from, for a copy that does not carry the 68 MB file. |
 | `RFC_DATA_DIR` | `./data` | Where state is written when the folder beside the code is read-only. |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | unset | An Upstash-style Redis REST store, used for accounts and session state on a serverless host. Vercel's marketplace sets these. |
 

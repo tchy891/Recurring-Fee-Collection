@@ -152,7 +152,7 @@
   </section>
 
   <!-- and what it actually does, playing under the pitch -->
-    {% if demo_video %}
+    {% if demo_src %}
     {# The frame and the controls inside it are the WebView API Console's,
        so the two tools look like one set. The browser's own control bar
        carries play, the sound, the position and full screen. #}
@@ -160,10 +160,10 @@
       <video class="gate__video" id="demoVideo" controls autoplay muted loop
              playsinline preload="auto"
              aria-label="A two-minute tour of the Annual Fee Recurring Engine">
-        <source src="/media/demo.mp4" type="video/mp4">
+        <source src="{{ demo_src }}" type="video/mp4">
         <p class="gate__demo-fallback">
           This browser cannot play the tour.
-          <a href="/media/demo.mp4" download>Download it instead</a>.
+          <a href="{{ demo_src }}" download>Download it instead</a>.
         </p>
       </video>
       <figcaption class="gate__demo-cap">
@@ -174,7 +174,8 @@
     <div class="gate__demo player--none">
       <p>The product demo is not on this copy.<br>
         <small>Drop <code>Annual Fee Recurring Engine - Product Demo.mp4</code> in the
-          project folder and it plays here.</small></p>
+          project folder, or give its address in <code>RFC_DEMO_URL</code>, and it
+          plays here.</small></p>
     </div>
     {% endif %}
 

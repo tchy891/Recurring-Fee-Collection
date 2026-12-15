@@ -1,5 +1,30 @@
-# Only here to tell Vercel which application to serve. The repository is not
-# a package and nothing builds it; the dependencies are in requirements.txt,
-# which is what every host installs from.
+# Tells Vercel which application to serve, and declares the same two packages
+# requirements.txt does. A host may install from either file and Vercel does
+# not document which it picks when both are present, so the two must say the
+# same thing: change one, change the other.
+#
+# The repository is still not a package and nothing builds it.
+[project]
+name = "annual-fee-recurring-engine"
+version = "1.0.0"
+description = "Recurring annual card fee collection: the schedule, the engine and the records it writes."
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.0",
+    "openpyxl>=3.1",
+]
+
 [tool.vercel]
 entrypoint = "wsgi:app"
+
+# Nothing here is a package: the application is a folder of modules that is
+# run, not built and installed. These two lines say so to the two installers
+# that might try - uv, which Vercel may use, and setuptools, which pip falls
+# back to - so an installer asked to install this project installs the
+# dependencies above and builds nothing. Without them, setuptools stops on
+# "Multiple top-level packages discovered in a flat-layout".
+[tool.uv]
+package = false
+
+[tool.setuptools]
+py-modules = []

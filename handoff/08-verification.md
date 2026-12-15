@@ -4,7 +4,7 @@ Nothing in this project is documented as working because it looks right. Every
 rule, screen and behaviour has a check that would fail if it broke, and the
 checks are run **after a restart**, against the real application on port 8780.
 
-The 22 suites are in [checks/](checks/). They were written alongside the
+The 23 suites are in [checks/](checks/). They were written alongside the
 features and they are the fastest way to tell whether a rebuild is correct:
 point them at the rebuilt project and they will say.
 
@@ -48,7 +48,8 @@ the pack is unpacked. Screenshots are written to `handoff/checks/shots/`.
 | `reco_explains.py` | Scrapes the sentences the screens actually print and asks RECO about each one — 176 of them — and checks the outside scope never leaks an inside answer or a figure. |
 | `lost_dormant.py` | The Lost-and-Dormant sheet, and the two conventions across **every** sheet that ships: no due date moves without something paying for it; a row never charged carries no last charged date. |
 | `web_test.py` | Every route answers, the menu is right, redirects land where they should, CSV and Excel upload both work. |
-| `hosting.py` | The serverless story: read-only deployment, a different instance answering the next request, the KV store standing in for the filesystem — with a fake Upstash server. |
+| `hosting.py` | The serverless story: read-only deployment, a different instance answering the next request, the KV store standing in for the filesystem — with a fake Upstash server. Also who may sign in on a public URL. |
+| `deployed.py` | **The only one that runs against a live deployment**, not this machine: `python deployed.py https://your-project.vercel.app [user] [pass]`. The sign-in page is served, the stylesheet answers as CSS (which is how you learn whether the host serves `/static`), the film plays from wherever it was put, the shipped logins are refused where the page says they are, and — with credentials — a sheet loads, the engine runs, the records are there, and the account is still there on a fresh connection. It creates nothing and deletes nothing. |
 
 ### The screens — Playwright
 

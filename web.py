@@ -46,12 +46,25 @@ PORT = int(os.environ.get("RFC_PORT", "8780"))
 # rather than assuming: a copy without it simply says so.
 DEMO_VIDEO = os.path.join(ROOT, "Annual Fee Recurring Engine - Product Demo.mp4")
 
+# A hosted copy does not carry the film - 68 MB on every cold start, to play a
+# file that never changes - so it is put somewhere that serves files (Vercel
+# Blob, a bucket, a CDN) and its address given here. Set, it is what the page
+# plays; unset, the page falls back to the copy beside the code.
+DEMO_VIDEO_URL = os.environ.get("RFC_DEMO_URL", "").strip()
+
 
 def demo_video_here() -> bool:
     try:
         return os.path.isfile(DEMO_VIDEO)
     except OSError:
         return False
+
+
+def demo_video_src() -> str:
+    """Where the home page should play the film from, or "" for nowhere."""
+    if DEMO_VIDEO_URL:
+        return DEMO_VIDEO_URL
+    return url_for("demo_video") if demo_video_here() else ""
 
 def _secret_key() -> str:
     """A signing key that outlives a restart.
@@ -1036,7 +1049,7 @@ def login_page():
             return redirect(target)
         flash(result.message, "error")
     return render_template("login.html", tab="signin",
-                           demo_video=demo_video_here(),
+                           demo_src=demo_video_src(),
                            stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
 
 
@@ -1059,7 +1072,7 @@ def signup_page():
             return redirect(url_for("schedule_page"))
         flash(result.message, "error")
     return render_template("login.html", tab="signup",
-                           demo_video=demo_video_here(),
+                           demo_src=demo_video_src(),
                            min_password=auth.MIN_PASSWORD,
                            stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
 

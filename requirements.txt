@@ -1,5 +1,8 @@
 # What the web application itself needs - this is what a host installs.
 # Keep it small: a serverless function is built from this file, and every
 # package in it is weight in the deployment.
+#
+# pyproject.toml declares the same two packages, because Vercel may install
+# from either and does not say which it prefers. Change one, change the other.
 flask>=3.0
 openpyxl>=3.1

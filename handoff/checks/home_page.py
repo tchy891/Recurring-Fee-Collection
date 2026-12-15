@@ -45,7 +45,8 @@ with web.app.test_client() as cl:
           ('name="username"' in page, 'name="password"' in page,
            'class="btn btn--primary gate__go"' in page),
           (True, True, True))
-    check("the demo is on the page", "/media/demo.mp4" in page, True)
+    check("the demo is on the page, played from the copy beside the code",
+          "/media/demo.mp4" in page, True)
     check("the frame is the WebView API Console's, down to the class names",
           ('<figure class="gate__demo">' in page,
            'class="gate__video"' in page,
@@ -111,11 +112,47 @@ try:
         check("the page still draws", "Collect Recurring Fees" in page, True)
         check("with a note where the player was",
               ("player--none" in page, "/media/demo.mp4" in page), (True, False))
+        check("that says how to give it one",
+              ("RFC_DEMO_URL" in page, "project folder" in page), (True, True))
         check("and the file itself is a plain not-found",
               cl.get("/media/demo.mp4").status_code, 404)
 finally:
     web.DEMO_VIDEO = real
 check("the real file is back", web.demo_video_here(), True)
+
+print()
+print("   and a hosted copy plays it from wherever it was put")
+ELSEWHERE = "https://example.blob.vercel-storage.com/demo-film.mp4"
+held_url, held_file = web.DEMO_VIDEO_URL, web.DEMO_VIDEO
+try:
+    web.DEMO_VIDEO_URL = ELSEWHERE
+    with web.app.test_request_context():
+        check("the address is what the page plays", web.demo_video_src(), ELSEWHERE)
+    with web.app.test_client() as cl:
+        page = cl.get("/login.html").get_data(as_text=True)
+        check("the player points at it, and the frame is the same frame",
+              (ELSEWHERE in page, '<figure class="gate__demo">' in page,
+               "player--none" in page), (True, True, False))
+        check("the copy beside the code is not asked for",
+              "/media/demo.mp4" in page, False)
+        check("and the download link follows it too",
+              page.count(ELSEWHERE), 2)
+        check("the Create account tab plays it as well",
+              ELSEWHERE in cl.get("/signup.html").get_data(as_text=True), True)
+
+    # an address given where there is no local file at all - the hosted case
+    web.DEMO_VIDEO = os.path.join(web.ROOT, "no-such-demo.mp4")
+    with web.app.test_request_context():
+        check("an address is enough on its own, with no file to fall back on",
+              (web.demo_video_src(), web.demo_video_here()), (ELSEWHERE, False))
+    with web.app.test_client() as cl:
+        check("so the hosted page still plays rather than apologises",
+              "player--none" in cl.get("/login.html").get_data(as_text=True), False)
+finally:
+    web.DEMO_VIDEO_URL, web.DEMO_VIDEO = held_url, held_file
+with web.app.test_request_context():
+    check("and nothing of that is left behind",
+          (web.DEMO_VIDEO_URL, web.demo_video_src()), ("", "/media/demo.mp4"))
 
 print()
 print("== 4. In a real browser")

@@ -1,5 +1,7 @@
 __pycache__/
 *.py[cod]
+# left behind by anyone who tries to pip install the folder
+*.egg-info/
 .venv/
 venv/
 env/

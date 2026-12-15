@@ -205,6 +205,15 @@ def authenticate(username: str, password: str) -> AuthResult:
         return AuthResult(False, "That account record is damaged. Create the account again.")
 
     if hmac.compare_digest(_hash(password, salt), expected):
+        # The sign-in page tells a visitor to a public URL that the shared
+        # demo logins are switched off. They have to actually be off, or the
+        # page is lying and the address is the only thing protecting the
+        # application. An account that is still on the password it shipped
+        # with cannot sign in there; changing the password clears the mark and
+        # the account works again.
+        if is_public_mode() and record.get("seeded"):
+            return AuthResult(False, "The shared demo logins are switched off on "
+                                     "this instance. Create an account instead.")
         return AuthResult(True, "Signed in.", username, record.get("full_name", username))
     return AuthResult(False, "Those credentials were not recognised.")
 

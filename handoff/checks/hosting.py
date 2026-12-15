@@ -123,6 +123,41 @@ check("it is the very app web.py serves", wsgi.app is wsgi.main.__globals__["app
 check("the demo accounts exist without main() being called",
       sorted(set(auth.seeded_accounts())), ["admin", "operator"])
 
+def _demo_allowed_with_flag():
+    """Is seeding still on with the flag that turns it off?"""
+    os.environ["RFC_NO_DEMO_ACCOUNTS"] = "1"
+    try:
+        return auth.demo_accounts_allowed()
+    finally:
+        os.environ.pop("RFC_NO_DEMO_ACCOUNTS", None)
+
+
+print()
+print("== Who can sign in on a public URL")
+# The sign-in page tells a visitor to a public URL that the shared demo logins
+# are switched off. This is where that promise is kept or broken.
+check("on a laptop the demo logins work, which is the point of them",
+      auth.authenticate("admin", "rfc@2025").ok, True)
+os.environ["RFC_PUBLIC"] = "1"
+try:
+    refused = auth.authenticate("admin", "rfc@2025")
+    check("on a public URL they are refused, as the page says they are",
+          (refused.ok, "switched off" in refused.message), (False, True))
+    check("and so is the other one",
+          auth.authenticate("operator", "fee@2025").ok, False)
+    check("a wrong password is still just a wrong password",
+          auth.authenticate("admin", "not-the-password").message,
+          "Those credentials were not recognised.")
+finally:
+    os.environ.pop("RFC_PUBLIC", None)
+check("off a public URL they work again, unchanged",
+      auth.authenticate("admin", "rfc@2025").ok, True)
+check("and the page knows which accounts are still on the shipped password",
+      sorted(set(auth.seeded_accounts())), ["admin", "operator"])
+check("RFC_NO_DEMO_ACCOUNTS stops them being made in the first place",
+      (auth.demo_accounts_allowed(),
+       _demo_allowed_with_flag()), (True, False))
+
 print()
 print("== Where it is allowed to write")
 check("a laptop keeps everything in the data folder",
