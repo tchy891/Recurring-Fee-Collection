@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import secrets
 import sys
+from urllib.parse import quote
 from datetime import date, datetime, timedelta
 
 from flask import (Flask, abort, flash, g, get_flashed_messages, jsonify,
@@ -51,9 +52,12 @@ PORT = int(os.environ.get("RFC_PORT", "8780"))
 # from a laptop, where there is no CDN, the route below hands out the same
 # file. The old place - beside the code, under its recorded name - still works
 # for a copy that has not been moved.
-DEMO_PATH = "demo.mp4"
+DEMO_PATH = "Recurring Fee Collection Demo.mp4"
 DEMO_VIDEO = os.path.join(ROOT, "public", DEMO_PATH)
-DEMO_VIDEO_OLD = os.path.join(ROOT, "Annual Fee Recurring Engine - Product Demo.mp4")
+# Where the film used to be kept, so a copy that has not been brought along
+# still plays rather than drawing the note.
+DEMO_VIDEO_OLD = (os.path.join(ROOT, "public", "demo.mp4"),
+                  os.path.join(ROOT, "Annual Fee Recurring Engine - Product Demo.mp4"))
 
 # And a film kept somewhere else entirely - Blob, a bucket, another CDN - is
 # named here. Set, it is what the page plays, whatever is on disk.
@@ -74,8 +78,8 @@ def accounts_kept() -> str:
 
 
 def demo_video_file() -> str:
-    """The film on disk, wherever this copy keeps it, or "" for neither."""
-    for path in (DEMO_VIDEO, DEMO_VIDEO_OLD):
+    """The film on disk, wherever this copy keeps it, or "" for nowhere."""
+    for path in (DEMO_VIDEO,) + DEMO_VIDEO_OLD:
         try:
             if os.path.isfile(path):
                 return path
@@ -100,7 +104,8 @@ def demo_video_src() -> str:
     if DEMO_VIDEO_URL:
         return DEMO_VIDEO_URL
     if demo_video_here() or runtime.on_serverless():
-        return "/" + DEMO_PATH
+        # The name has spaces in it, and a src attribute is a URL.
+        return "/" + quote(DEMO_PATH)
     return ""
 
 def _secret_key() -> str:
@@ -1116,7 +1121,8 @@ def signup_page():
 
 
 @app.route("/" + DEMO_PATH)
-@app.route("/media/demo.mp4")          # where it used to be asked for
+@app.route("/demo.mp4")                # where it used to be asked for
+@app.route("/media/demo.mp4")          # and before that
 def demo_video():
     """The demo film, streamed.
 

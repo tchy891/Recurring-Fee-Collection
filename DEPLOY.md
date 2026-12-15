@@ -66,7 +66,8 @@ Redeploy after adding them.
 
 ### 4. The demo film
 
-Nothing to do: it is in `public/demo.mp4`, and everything under `public/` is
+Nothing to do: it is in `public/Recurring Fee Collection Demo.mp4`, and
+everything under `public/` is
 served by the host itself, from its CDN, without the application being asked.
 The film plays on the hosted home page, it is not inside the function, and it
 costs a cold start nothing.

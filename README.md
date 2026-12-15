@@ -60,8 +60,8 @@ copied rule for rule from that stylesheet so the two tools read as one set: a
 16:9 picture with a 14px radius, the theme's own rule and shadow, the
 **browser's own control bar** for play, sound, position and full screen, and
 the name underneath - *Annual Fee Recurring Engine - a two-minute tour*. The
-film lives in `public/demo.mp4` and is served from `/demo.mp4`, a piece at a
-time, so it starts playing rather than downloading first, and it stops pulling
+film lives in `public/Recurring Fee Collection Demo.mp4` and is served from
+that path, a piece at a time, so it starts playing rather than downloading first, and it stops pulling
 data the moment the tab goes to the background. Everything under `public/` is
 served by the host itself rather than by the application, so a hosted copy
 plays the film without carrying 68 MB inside the function. `RFC_DEMO_URL`

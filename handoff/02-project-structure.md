@@ -59,7 +59,7 @@ Recurring Fee Collection/
 │  ├─ users.json          (gitignored, first run)
 │  ├─ appearance.json     (gitignored, first run)
 │  └─ secret.key          (gitignored, first run)
-├─ public/demo.mp4             68 MB: the film, served by the host, not by the app
+├─ public/Recurring Fee Collection Demo.mp4   the film, served by the host, not by the app
 ├─ Demo Video Shots/            16 files: 15 4K stills + VIDEO-PROMPT.md
 ├─ Product Shots/               16 screenshots used in the README
 ├─ tools/cloudflared.exe        the tunnel binary run_live.bat uses

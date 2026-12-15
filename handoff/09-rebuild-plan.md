@@ -114,7 +114,8 @@ the film sizing and the colour pattern are specified in
 including that only the second headline line and the point icons take the
 button colour.
 
-Put the demo film at `public/demo.mp4` and serve it from `/demo.mp4` with
+Put the demo film at `public/Recurring Fee Collection Demo.mp4` and serve it
+from that path with
 `send_file(..., conditional=True)` so ranges work - on a host that serves
 `public/` itself, that route is never reached and the file comes from the CDN.
 `RFC_DEMO_URL` overrides it with an address elsewhere, and a copy with neither

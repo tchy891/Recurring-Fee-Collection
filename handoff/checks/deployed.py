@@ -154,7 +154,7 @@ def main():
             check("it plays from where it was put, and that answers",
                   (status, "video" in headers.get("Content-Type", "").lower()),
                   (200, True))
-            if pg.get("/demo.mp4")[0] == 404:
+            if pg.get("/Recurring%20Fee%20Collection%20Demo.mp4")[0] == 404:
                 note("and the deployment is not carrying a copy of its own, "
                      "which is the point of the address.")
             else:
