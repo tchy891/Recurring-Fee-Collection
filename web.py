@@ -75,10 +75,19 @@ def demo_video_here() -> bool:
 
 
 def demo_video_src() -> str:
-    """Where the home page should play the film from, or "" for nowhere."""
+    """Where the home page should play the film from, or "" for nowhere.
+
+    A host that serves public/ itself keeps those files out of the function:
+    the film is being served at /demo.mp4 and is still nowhere on this
+    filesystem. Asking the disk would say there is no film and draw the note
+    over a film that plays perfectly well, so on a host the page simply points
+    at where the host serves it from.
+    """
     if DEMO_VIDEO_URL:
         return DEMO_VIDEO_URL
-    return "/" + DEMO_PATH if demo_video_here() else ""
+    if demo_video_here() or runtime.on_serverless():
+        return "/" + DEMO_PATH
+    return ""
 
 def _secret_key() -> str:
     """A signing key that outlives a restart.

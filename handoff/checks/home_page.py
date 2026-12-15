@@ -123,6 +123,34 @@ check("the real file is back", web.demo_video_here(), True)
 check("and it is the one in public/", web.demo_video_file(), web.DEMO_VIDEO)
 
 print()
+print("   a host that serves public/ itself still plays it")
+# The film is served by the host at /demo.mp4 and is not inside the function
+# at all, so asking this filesystem says there is no film. The page must not
+# draw the note over something that is playing.
+real, real_old = web.DEMO_VIDEO, web.DEMO_VIDEO_OLD
+os.environ["RFC_SERVERLESS"] = "1"
+try:
+    from rfc import runtime as runtime_mod
+    runtime_mod.reset_for_tests()
+    web.DEMO_VIDEO = os.path.join(web.ROOT, "not-in-the-function.mp4")
+    web.DEMO_VIDEO_OLD = os.path.join(web.ROOT, "nor-here.mp4")
+    check("the film is nowhere on the function's own disk",
+          web.demo_video_here(), False)
+    with web.app.test_request_context():
+        check("and the page points at where the host serves it from",
+              web.demo_video_src(), "/demo.mp4")
+    with web.app.test_client() as cl:
+        page = cl.get("/login.html").get_data(as_text=True)
+        check("so the player is drawn, not the note",
+              ('src="/demo.mp4"' in page, "player--none" in page), (True, False))
+finally:
+    web.DEMO_VIDEO, web.DEMO_VIDEO_OLD = real, real_old
+    os.environ.pop("RFC_SERVERLESS", None)
+    runtime_mod.reset_for_tests()
+check("and a laptop with no film still says so",
+      web.demo_video_here(), True)
+
+print()
 print("   and a hosted copy plays it from wherever it was put")
 ELSEWHERE = "https://example.blob.vercel-storage.com/demo-film.mp4"
 held_url, held_file, held_old = (web.DEMO_VIDEO_URL, web.DEMO_VIDEO,
