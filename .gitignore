@@ -19,3 +19,6 @@ data/secret.key
 
 .DS_Store
 Thumbs.db
+
+.vercel
+.env*
