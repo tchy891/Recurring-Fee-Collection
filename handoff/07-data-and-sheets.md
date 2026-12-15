@@ -93,6 +93,7 @@ including its narrative rows and its blocks.
 gitignored and excluded from every deployment bundle. The repository has
 never held a readable password.
 
-The demo film (`Annual Fee Recurring Engine - Product Demo.mp4`, 68 MB) and
-the screenshot folders are excluded from the Vercel bundle by `.vercelignore`,
-but they are in the repository.
+The demo film is `public/demo.mp4` (68 MB). It is **not** excluded from the
+deployment: everything under `public/` is served by the host itself rather
+than from inside the function, so it costs a cold start nothing. The
+screenshot folders are excluded by `.vercelignore`.

@@ -41,30 +41,44 @@ import io                                                     # noqa: E402
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("RFC_PORT", "8780"))
 
-# The recorded walk through the application, played on the way in. It is a big
-# file and it is not part of the code, so the page asks whether it is there
-# rather than assuming: a copy without it simply says so.
-DEMO_VIDEO = os.path.join(ROOT, "Annual Fee Recurring Engine - Product Demo.mp4")
+# The recorded walk through the application, played on the way in.
+#
+# It lives in public/, which is where a host serves files from without the
+# application being involved: on Vercel every path under public/ is served
+# straight from the CDN, so the film plays on a hosted copy without being
+# carried inside the function, and nothing has to be configured for it. Served
+# from a laptop, where there is no CDN, the route below hands out the same
+# file. The old place - beside the code, under its recorded name - still works
+# for a copy that has not been moved.
+DEMO_PATH = "demo.mp4"
+DEMO_VIDEO = os.path.join(ROOT, "public", DEMO_PATH)
+DEMO_VIDEO_OLD = os.path.join(ROOT, "Annual Fee Recurring Engine - Product Demo.mp4")
 
-# A hosted copy does not carry the film - 68 MB on every cold start, to play a
-# file that never changes - so it is put somewhere that serves files (Vercel
-# Blob, a bucket, a CDN) and its address given here. Set, it is what the page
-# plays; unset, the page falls back to the copy beside the code.
+# And a film kept somewhere else entirely - Blob, a bucket, another CDN - is
+# named here. Set, it is what the page plays, whatever is on disk.
 DEMO_VIDEO_URL = os.environ.get("RFC_DEMO_URL", "").strip()
 
 
+def demo_video_file() -> str:
+    """The film on disk, wherever this copy keeps it, or "" for neither."""
+    for path in (DEMO_VIDEO, DEMO_VIDEO_OLD):
+        try:
+            if os.path.isfile(path):
+                return path
+        except OSError:
+            pass
+    return ""
+
+
 def demo_video_here() -> bool:
-    try:
-        return os.path.isfile(DEMO_VIDEO)
-    except OSError:
-        return False
+    return bool(demo_video_file())
 
 
 def demo_video_src() -> str:
     """Where the home page should play the film from, or "" for nowhere."""
     if DEMO_VIDEO_URL:
         return DEMO_VIDEO_URL
-    return url_for("demo_video") if demo_video_here() else ""
+    return "/" + DEMO_PATH if demo_video_here() else ""
 
 def _secret_key() -> str:
     """A signing key that outlives a restart.
@@ -1077,17 +1091,23 @@ def signup_page():
                            stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
 
 
-@app.route("/media/demo.mp4")
+@app.route("/" + DEMO_PATH)
+@app.route("/media/demo.mp4")          # where it used to be asked for
 def demo_video():
     """The demo film, streamed.
 
     conditional=True is what lets the browser ask for a piece at a time, so a
     seventy megabyte file starts playing straight away instead of being
     downloaded first.
+
+    A host that serves public/ itself never reaches this: its CDN answers
+    /demo.mp4 before the application is asked. This is the laptop's copy of
+    that arrangement.
     """
-    if not demo_video_here():
+    film = demo_video_file()
+    if not film:
         abort(404)
-    return send_file(DEMO_VIDEO, mimetype="video/mp4", conditional=True)
+    return send_file(film, mimetype="video/mp4", conditional=True)
 
 
 @app.route("/assistant/ask", methods=["POST"])

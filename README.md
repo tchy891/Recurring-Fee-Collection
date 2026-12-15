@@ -60,12 +60,13 @@ copied rule for rule from that stylesheet so the two tools read as one set: a
 16:9 picture with a 14px radius, the theme's own rule and shadow, the
 **browser's own control bar** for play, sound, position and full screen, and
 the name underneath - *Annual Fee Recurring Engine - a two-minute tour*. The
-film is served from
-`/media/demo.mp4`, a piece at a time, so it starts playing rather than
-downloading first, and it stops pulling data the moment the tab goes to the
-background. It is **not** in the deployment bundle -
-it is 68 MB - and a copy without it draws a note where the player would be
-instead of breaking.
+film lives in `public/demo.mp4` and is served from `/demo.mp4`, a piece at a
+time, so it starts playing rather than downloading first, and it stops pulling
+data the moment the tab goes to the background. Everything under `public/` is
+served by the host itself rather than by the application, so a hosted copy
+plays the film without carrying 68 MB inside the function. `RFC_DEMO_URL`
+plays it from somewhere else instead, and a copy with neither draws a note
+where the player would be rather than breaking.
 
 ## Accounts
 

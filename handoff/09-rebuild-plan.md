@@ -114,10 +114,11 @@ the film sizing and the colour pattern are specified in
 including that only the second headline line and the point icons take the
 button colour.
 
-Drop the demo film in the project root as
-`Annual Fee Recurring Engine - Product Demo.mp4` and serve it from
-`/media/demo.mp4` with `send_file(..., conditional=True)` so ranges work. A
-copy without the film must say so instead of breaking.
+Put the demo film at `public/demo.mp4` and serve it from `/demo.mp4` with
+`send_file(..., conditional=True)` so ranges work - on a host that serves
+`public/` itself, that route is never reached and the file comes from the CDN.
+`RFC_DEMO_URL` overrides it with an address elsewhere, and a copy with neither
+must say so instead of breaking.
 
 **Check:** `home_page.py`.
 

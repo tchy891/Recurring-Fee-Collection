@@ -129,19 +129,21 @@ def main():
             check("it plays from where it was put, and that answers",
                   (status, "video" in headers.get("Content-Type", "").lower()),
                   (200, True))
-            if pg.get("/media/demo.mp4")[0] == 404:
+            if pg.get("/demo.mp4")[0] == 404:
                 note("and the deployment is not carrying a copy of its own, "
                      "which is the point of the address.")
             else:
                 note("the deployment is carrying a copy as well - harmless, "
                      "but it is weight on every cold start.")
         else:
-            status, headers, body = pg.get(where + "")
+            status, headers, body = pg.get(where)
             check("it plays from the deployment itself",
                   (status in (200, 206), "video" in headers.get("Content-Type", "").lower()),
                   (True, True))
-            note("the film is in the deployment bundle - 68 MB on every cold "
-                 "start. RFC_DEMO_URL moves it off.")
+            served_by = headers.get("Server", "") + headers.get("X-Vercel-Cache", "")
+            note("served from %s, so the film comes with the deployment. On a "
+                 "host that serves public/ itself this never reaches the "
+                 "application." % (where,))
     else:
         check("the page says the film is not on this copy",
               "player--none" in page, True)
@@ -149,23 +151,30 @@ def main():
 
     print()
     print("== 4. Who can get in")
-    public = "public URL" in page or "Shared demo logins are switched off" in page
-    if public:
-        check("the page says it is on a public URL", public, True)
+    # The page says nothing about this, so the only honest way to ask is to
+    # try the shipped logins and see what happens.
+    def shipped_login_works(name, word):
         shut = Browser(base)
-        status, body = shut.post("/login.html",
-                                 {"username": "admin", "password": "rfc@2025"})
-        check("and the shipped admin login is refused",
-              ("flash error" in body or "gate__card" in body) and status in (200, 401),
-              True)
-        check("so is the shipped operator login",
-              "/schedule.html" not in shut.post(
-                  "/login.html", {"username": "operator", "password": "fee@2025"})[1][:400],
-              True)
+        status, body = shut.post("/login.html", {"username": name, "password": word})
+        return ("Card Holders Fee Schedule" in body
+                or "CARD HOLDERS FEE SCHEDULE" in body)
+
+    opened = [name for name, word in (("admin", "rfc@2025"), ("operator", "fee@2025"))
+              if shipped_login_works(name, word)]
+    on_this_machine = urllib.parse.urlparse(base).hostname in (
+        "127.0.0.1", "localhost", "::1")
+    if on_this_machine:
+        note("this is a laptop, not a deployment: the shipped logins are meant "
+             "to work here. %s" % ("they do." if opened else "they are off."))
     else:
-        note("RFC_PUBLIC is not set: the page does not say it is public, and "
-             "the shipped logins may still work. Set RFC_PUBLIC=1 and "
-             "RFC_NO_DEMO_ACCOUNTS=1 on anything shared.")
+        check("neither shipped login gets in", opened, [])
+        if opened:
+            note("set RFC_PUBLIC=1 and RFC_NO_DEMO_ACCOUNTS=1: %s can be signed "
+                 "into by anyone with the address." % ", ".join(opened))
+    if "shipped demo password" in page:
+        note("the page is warning that an account is still on the password it "
+             "shipped with - change it, or set RFC_NO_DEMO_ACCOUNTS=1 so it is "
+             "never made.")
 
     print()
     print("== 5. The whole path, signed in")

@@ -17,10 +17,9 @@ requirements-streamlit.txt
 tools/
 Product Shots/
 Demo Video Shots/
-# The demo film is 68 MB. It plays on the home page where it is present and
-# the page says so where it is not, so a hosted copy simply goes without it
-# rather than carrying it into every cold start.
-Annual Fee Recurring Engine - Product Demo.mp4
+# The demo film is NOT excluded: it lives in public/, which the host serves
+# from its CDN rather than from inside the function, so it costs the
+# deployment nothing to start and plays on the hosted home page.
 serve_live.py
 run_app.bat
 run_live.bat

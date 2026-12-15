@@ -60,22 +60,19 @@ Three more, and on anything other people can reach you want all three:
 | --- | --- | --- |
 | `RFC_PUBLIC` | `1` | Tells the app it is on a public URL. The sign-in page says so, the account page lists any login still on its shipped password, **and an account still on that password cannot sign in** — so the page's promise is kept. Change the password and the account works again |
 | `RFC_NO_DEMO_ACCOUNTS` | `1` | Stops `admin` / `operator` being created at all. With this set and no accounts, the only way in is the sign-up page |
-| `RFC_DEMO_URL` | a URL | Where the home page plays the product demo from. Without it a hosted copy has no film — the 68 MB file is left out of the bundle — and the page says so |
+| `RFC_DEMO_URL` | a URL | Plays the product demo from somewhere else entirely. Not needed: the film ships in `public/`, which the host serves itself |
 
 Redeploy after adding them.
 
-### 4. The demo film, if you want it to play
+### 4. The demo film
 
-The film is not in the deployment: 68 MB carried into every cold start, to
-play something that never changes. Put it somewhere that serves files and
-give the app the address.
+Nothing to do: it is in `public/demo.mp4`, and everything under `public/` is
+served by the host itself, from its CDN, without the application being asked.
+The film plays on the hosted home page, it is not inside the function, and it
+costs a cold start nothing.
 
-**Storage → Blob → Upload** `Annual Fee Recurring Engine - Product Demo.mp4`,
-copy its public URL, and set it as `RFC_DEMO_URL`. Any public address works —
-a bucket, a CDN, another host; the page only needs a URL it can play.
-
-With nothing set, the home page keeps its shape and says the demo is not on
-this copy, which is a reasonable thing for a hosted copy to say.
+To play it from somewhere else — a bucket, a Blob store, another CDN — set
+`RFC_DEMO_URL` to its address and that is what the page plays instead.
 
 ### 5. Sign in
 

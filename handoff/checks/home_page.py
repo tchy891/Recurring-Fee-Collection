@@ -45,8 +45,8 @@ with web.app.test_client() as cl:
           ('name="username"' in page, 'name="password"' in page,
            'class="btn btn--primary gate__go"' in page),
           (True, True, True))
-    check("the demo is on the page, played from the copy beside the code",
-          "/media/demo.mp4" in page, True)
+    check("the demo is on the page, played from public/, where a host serves it",
+          'src="/demo.mp4"' in page, True)
     check("the frame is the WebView API Console's, down to the class names",
           ('<figure class="gate__demo">' in page,
            'class="gate__video"' in page,
@@ -69,7 +69,7 @@ with web.app.test_client() as cl:
     signup = cl.get("/signup.html").get_data(as_text=True)
     check("Create account is the same page with the other tab on",
           ("Create your account" in signup, '<section class="gate__card">' in signup,
-           "/media/demo.mp4" in signup), (True, True, True))
+           'src="/demo.mp4"' in signup), (True, True, True))
     page = cl.post("/login.html",
                    data={"username": "admin", "password": "nope"}).get_data(as_text=True)
     check("a password that did not work says so on the card",
@@ -91,11 +91,11 @@ print()
 print("== 3. The film itself")
 check("the file is where the page looks for it", web.demo_video_here(), True)
 with web.app.test_client() as cl:
-    whole = cl.get("/media/demo.mp4")
+    whole = cl.get("/demo.mp4")
     check("it is served as a video", whole.headers.get("Content-Type"), "video/mp4")
     check("and in pieces, so it starts playing instead of downloading first",
           whole.headers.get("Accept-Ranges"), "bytes")
-    part = cl.get("/media/demo.mp4", headers={"Range": "bytes=0-2047"})
+    part = cl.get("/demo.mp4", headers={"Range": "bytes=0-2047"})
     check("a range request gets a range back",
           (part.status_code, part.headers.get("Content-Range", "").startswith("bytes 0-2047/")),
           (206, True))
@@ -104,26 +104,29 @@ with web.app.test_client() as cl:
 
 print()
 print("   a copy without the film says so instead of breaking")
-real = web.DEMO_VIDEO
+real, real_old = web.DEMO_VIDEO, web.DEMO_VIDEO_OLD
 try:
     web.DEMO_VIDEO = os.path.join(web.ROOT, "no-such-demo.mp4")
+    web.DEMO_VIDEO_OLD = os.path.join(web.ROOT, "no-such-demo-either.mp4")
     with web.app.test_client() as cl:
         page = cl.get("/login.html").get_data(as_text=True)
         check("the page still draws", "Collect Recurring Fees" in page, True)
         check("with a note where the player was",
-              ("player--none" in page, "/media/demo.mp4" in page), (True, False))
+              ("player--none" in page, 'src="/demo.mp4"' in page), (True, False))
         check("that says how to give it one",
-              ("RFC_DEMO_URL" in page, "project folder" in page), (True, True))
+              ("RFC_DEMO_URL" in page, "public/demo.mp4" in page), (True, True))
         check("and the file itself is a plain not-found",
-              cl.get("/media/demo.mp4").status_code, 404)
+              cl.get("/demo.mp4").status_code, 404)
 finally:
-    web.DEMO_VIDEO = real
+    web.DEMO_VIDEO, web.DEMO_VIDEO_OLD = real, real_old
 check("the real file is back", web.demo_video_here(), True)
+check("and it is the one in public/", web.demo_video_file(), web.DEMO_VIDEO)
 
 print()
 print("   and a hosted copy plays it from wherever it was put")
 ELSEWHERE = "https://example.blob.vercel-storage.com/demo-film.mp4"
-held_url, held_file = web.DEMO_VIDEO_URL, web.DEMO_VIDEO
+held_url, held_file, held_old = (web.DEMO_VIDEO_URL, web.DEMO_VIDEO,
+                                 web.DEMO_VIDEO_OLD)
 try:
     web.DEMO_VIDEO_URL = ELSEWHERE
     with web.app.test_request_context():
@@ -134,7 +137,7 @@ try:
               (ELSEWHERE in page, '<figure class="gate__demo">' in page,
                "player--none" in page), (True, True, False))
         check("the copy beside the code is not asked for",
-              "/media/demo.mp4" in page, False)
+              "/demo.mp4" in page, False)
         check("and the download link follows it too",
               page.count(ELSEWHERE), 2)
         check("the Create account tab plays it as well",
@@ -150,9 +153,10 @@ try:
               "player--none" in cl.get("/login.html").get_data(as_text=True), False)
 finally:
     web.DEMO_VIDEO_URL, web.DEMO_VIDEO = held_url, held_file
+    web.DEMO_VIDEO_OLD = held_old
 with web.app.test_request_context():
     check("and nothing of that is left behind",
-          (web.DEMO_VIDEO_URL, web.demo_video_src()), ("", "/media/demo.mp4"))
+          (web.DEMO_VIDEO_URL, web.demo_video_src()), ("", "/demo.mp4"))
 
 print()
 print("== 4. In a real browser")

@@ -99,13 +99,13 @@
       <div class="flash {% if category == 'error' %}error{% else %}ok{% endif %}">{{ message }}</div>
     {% endfor %}
 
-    {% if public_mode %}
-      <div class="warn">This instance is on a public URL. Shared demo logins are switched off
-        &mdash; create your own account.</div>
-      {% if stale_accounts %}
-        <div class="danger">Still on the shipped demo password:
-          <b>{{ stale_accounts|join(', ') }}</b>.</div>
-      {% endif %}
+    {# On a public URL the shared demo logins are refused outright, in
+       rfc/auth.py, so the page has nothing to announce about it. What is
+       still worth saying out loud is an account sitting on the password it
+       shipped with. #}
+    {% if public_mode and stale_accounts %}
+      <div class="danger">Still on the shipped demo password:
+        <b>{{ stale_accounts|join(', ') }}</b>.</div>
     {% endif %}
 
     <div class="gate__tabs">
@@ -173,9 +173,8 @@
     {% else %}
     <div class="gate__demo player--none">
       <p>The product demo is not on this copy.<br>
-        <small>Drop <code>Annual Fee Recurring Engine - Product Demo.mp4</code> in the
-          project folder, or give its address in <code>RFC_DEMO_URL</code>, and it
-          plays here.</small></p>
+        <small>Put the film at <code>public/demo.mp4</code>, or give its address in
+          <code>RFC_DEMO_URL</code>, and it plays here.</small></p>
     </div>
     {% endif %}
 
