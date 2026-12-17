@@ -54,19 +54,33 @@ This signs the session cookie. Without it the app derives a key from the
 deployment's own name so a demo still works, but anyone who knows that name
 could forge a sign-in. Set it.
 
-Two more, if you want them:
+Three more, and on anything other people can reach you want all three:
 
 | Name | Value | What it does |
 | --- | --- | --- |
-| `RFC_PUBLIC` | `1` | Tells the app it is on a public URL: the sign-in page says so, and the account page lists any login still on its shipped password |
-| `RFC_NO_DEMO_ACCOUNTS` | `1` | Stops `admin` / `operator` being created. Register your own account first — with this set and no accounts, the only way in is the sign-up page |
+| `RFC_PUBLIC` | `1` | Tells the app it is on a public URL. The sign-in page says so, the account page lists any login still on its shipped password, **and an account still on that password cannot sign in** — so the page's promise is kept. Change the password and the account works again |
+| `RFC_NO_DEMO_ACCOUNTS` | `1` | Stops `admin` / `operator` being created at all. With this set and no accounts, the only way in is the sign-up page |
+| `RFC_DEMO_URL` | a URL | Plays the product demo from somewhere else entirely. Not needed: the film ships in `public/`, which the host serves itself |
 
 Redeploy after adding them.
 
-### 4. Sign in
+### 4. The demo film
 
-`https://<your-project>.vercel.app/login.html` — `admin` / `rfc@2025` or
-`operator` / `fee@2025`, unless you turned the demo accounts off.
+Nothing to do: it is in `public/Recurring Fee Collection Demo.mp4`, and
+everything under `public/` is
+served by the host itself, from its CDN, without the application being asked.
+The film plays on the hosted home page, it is not inside the function, and it
+costs a cold start nothing.
+
+To play it from somewhere else — a bucket, a Blob store, another CDN — set
+`RFC_DEMO_URL` to its address and that is what the page plays instead.
+
+### 5. Sign in
+
+`https://<your-project>.vercel.app/login.html`. With the two flags above
+there are no accounts at all to begin with: open **Create account** and
+register the first one. Without them, `reco` / `reco@123`,
+`admin` / `rfc@2025` or `operator` / `fee@2025`.
 
 ---
 
@@ -99,6 +113,28 @@ shared, give it a key/value store.
 connected to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`
 by itself; the app finds them and uses them. Nothing to install — it is plain
 HTTP, written in `rfc/kv.py`.
+
+### Is it connected? Ask the deployment
+
+`https://<your-project>.vercel.app/health.json` answers without signing in:
+
+```json
+{"ok": true, "serverless": true, "accounts": "shared store",
+ "sessions": "redis", "film": true}
+```
+
+`"accounts": "shared store"` is what you want. **`"this instance only"` is the
+state where an account can be created, used, and then not recognised a minute
+later** - it was written to a folder belonging to the instance that made it,
+and the next request was answered by another one. Connect the store and
+redeploy.
+
+The sidebar says the same thing on every screen, under ACCOUNTS.
+
+Vercel lets you choose the prefix a store's variables are given, so the names
+are not always `KV_REST_API_*`. Any pair whose names end in `..._REST..._URL`
+and `..._REST..._TOKEN` is found. A `REDIS_URL` on its own is not enough: that
+is a `redis://` connection string, and this talks to the store over HTTP.
 
 With a store configured:
 
@@ -151,8 +187,9 @@ request — unless a key/value store is configured, which fixes that too.
 | `RFC_SESSION_BACKEND` | chosen from the host | `memory`, `files` or `redis`, to override the choice |
 | `KV_REST_API_URL` + `KV_REST_API_TOKEN` | — | A key/value store for state and accounts |
 | `RFC_PORT` | `8780` | The port `python web.py` listens on. Hosts that run a server pass `$PORT` to gunicorn instead |
-| `RFC_PUBLIC` | — | `1` when the app is on a public URL |
+| `RFC_PUBLIC` | — | `1` when the app is on a public URL: it says so, and refuses any login still on its shipped password |
 | `RFC_NO_DEMO_ACCOUNTS` | — | `1` to stop the demo logins being created |
+| `RFC_DEMO_URL` | — | Where the home page plays the product demo from, for a copy that does not carry the file |
 | `RFC_SERVERLESS` | — | `1` to force the serverless path on a machine, which is how it is tested |
 
 ---

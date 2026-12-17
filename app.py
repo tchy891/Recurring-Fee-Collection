@@ -102,7 +102,8 @@ def login_screen() -> None:
         with tabs[0]:
             _sign_in_tab()
             if not public:
-                st.caption("Demo accounts — **admin / rfc@2025** or **operator / fee@2025**")
+                st.caption("Sample login — **reco / reco@123** · also "
+                           "**admin / rfc@2025** or **operator / fee@2025**")
             elif auth.account_count() == 0:
                 st.info("No accounts yet. Open **Create account** to register the first one.")
         with tabs[1]:

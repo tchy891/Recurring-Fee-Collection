@@ -40,7 +40,9 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
 
 # Created on first run so the app is usable immediately.
 SEED_ACCOUNTS = [("admin", "rfc@2025", "Administrator"),
-                 ("operator", "fee@2025", "Fee Operator")]
+                 ("operator", "fee@2025", "Fee Operator"),
+                 # the sample login to hand to anyone who just wants a look
+                 ("reco", "reco@123", "Guest User")]
 
 
 @dataclass
@@ -115,7 +117,7 @@ def seeded_accounts() -> list:
 
 
 def ensure_seed_accounts() -> None:
-    """Create the two demo accounts the first time the app runs."""
+    """Create the shipped accounts the first time the app runs."""
     if not demo_accounts_allowed():
         return
     users = _load()

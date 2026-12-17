@@ -30,7 +30,7 @@ if errorlevel 1 (
 )
 
 echo   Address : http://localhost:8501
-echo   Sign in : admin / rfc@2025   or create your own account
+echo   Sign in : reco / reco@123   or admin / rfc@2025   or create your own account
 echo   Stop    : press Ctrl+C in this window
 echo.
 start "" "http://localhost:8501"

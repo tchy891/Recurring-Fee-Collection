@@ -184,8 +184,9 @@ def main():
         return ("Card Holders Fee Schedule" in body
                 or "CARD HOLDERS FEE SCHEDULE" in body)
 
-    opened = [name for name, word in (("admin", "rfc@2025"), ("operator", "fee@2025"))
-              if shipped_login_works(name, word)]
+    shipped = (("admin", "rfc@2025"), ("operator", "fee@2025"),
+               ("reco", "reco@123"))
+    opened = [name for name, word in shipped if shipped_login_works(name, word)]
     on_this_machine = urllib.parse.urlparse(base).hostname in (
         "127.0.0.1", "localhost", "::1")
     if on_this_machine:

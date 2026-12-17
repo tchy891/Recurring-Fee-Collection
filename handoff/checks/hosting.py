@@ -122,7 +122,7 @@ from rfc import auth, kv, runtime, sessions                  # noqa: E402
 check("the host finds an app to serve", wsgi.app.__class__.__name__, "Flask")
 check("it is the very app web.py serves", wsgi.app is wsgi.main.__globals__["app"], True)
 check("the demo accounts exist without main() being called",
-      sorted(set(auth.seeded_accounts())), ["admin", "operator"])
+      sorted(set(auth.seeded_accounts())), ["admin", "operator", "reco"])
 
 def _demo_allowed_with_flag():
     """Is seeding still on with the flag that turns it off?"""
@@ -197,8 +197,9 @@ try:
     refused = auth.authenticate("admin", "rfc@2025")
     check("on a public URL they are refused, as the page says they are",
           (refused.ok, "switched off" in refused.message), (False, True))
-    check("and so is the other one",
-          auth.authenticate("operator", "fee@2025").ok, False)
+    check("and so are the other two",
+          (auth.authenticate("operator", "fee@2025").ok,
+           auth.authenticate("reco", "reco@123").ok), (False, False))
     check("a wrong password is still just a wrong password",
           auth.authenticate("admin", "not-the-password").message,
           "Those credentials were not recognised.")
@@ -207,7 +208,7 @@ finally:
 check("off a public URL they work again, unchanged",
       auth.authenticate("admin", "rfc@2025").ok, True)
 check("and the page knows which accounts are still on the shipped password",
-      sorted(set(auth.seeded_accounts())), ["admin", "operator"])
+      sorted(set(auth.seeded_accounts())), ["admin", "operator", "reco"])
 check("RFC_NO_DEMO_ACCOUNTS stops them being made in the first place",
       (auth.demo_accounts_allowed(),
        _demo_allowed_with_flag()), (True, False))
@@ -280,7 +281,7 @@ check("it writes to the temporary folder, not the deployment",
 check("the state store is the one that survives an instance",
       first.get("backend"), "files")
 check("the demo accounts are seeded there", first.get("accounts"),
-      ["admin", "operator"])
+      ["admin", "operator", "reco"])
 check("a user can sign in", first.get("signed_in"), True)
 check("load a sheet and run the engine", first.get("ran"), True)
 

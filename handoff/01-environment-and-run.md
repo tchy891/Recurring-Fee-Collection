@@ -40,6 +40,7 @@ python web.py
   Annual Fee Recurring Engine
 ==============================================================
   Open:  http://127.0.0.1:8780/login.html
+  Guest: reco / reco@123   - the sample login, for a look round
   Demo:  admin / rfc@2025   or   operator / fee@2025
   Stop:  Ctrl+C
 ==============================================================
@@ -92,7 +93,9 @@ bundle:
 | `data/appearance.json` | Per-account appearance preferences. |
 | `data/secret.key` | The cookie signing key, kept so a restart does not sign everybody out. |
 
-Two demo accounts are seeded on first run: **admin / rfc@2025** and
+Three accounts are seeded on first run: the sample login
+**reco / reco@123** (full name *Guest User*), to hand to anyone who just
+wants to browse, and the two demo ones, **admin / rfc@2025** and
 **operator / fee@2025**. They are switched off automatically when the app
 detects it is on a public URL (`auth.is_public_mode()`), where every visitor
 has to create an account instead.

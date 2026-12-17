@@ -159,7 +159,7 @@ def _secret_key() -> str:
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = _secret_key()
 
-# The two demo accounts are created the first time the app runs, wherever it
+# The shipped accounts are created the first time the app runs, wherever it
 # is running: a host imports this module instead of calling main(), and an app
 # nobody can sign in to is no use at all. A folder that cannot be written to
 # is not worth refusing to start over - the sign-up page still works.
@@ -2346,6 +2346,7 @@ def main() -> None:
     print(banner)
     print(f"  Open:  http://127.0.0.1:{PORT}/login.html")
     if auth.demo_accounts_allowed():
+        print("  Guest: reco / reco@123   - the sample login, for a look round")
         print("  Demo:  admin / rfc@2025   or   operator / fee@2025")
     print("  Stop:  Ctrl+C")
     print(banner, flush=True)

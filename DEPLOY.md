@@ -79,8 +79,8 @@ To play it from somewhere else — a bucket, a Blob store, another CDN — set
 
 `https://<your-project>.vercel.app/login.html`. With the two flags above
 there are no accounts at all to begin with: open **Create account** and
-register the first one. Without them, `admin` / `rfc@2025` or
-`operator` / `fee@2025`.
+register the first one. Without them, `reco` / `reco@123`,
+`admin` / `rfc@2025` or `operator` / `fee@2025`.
 
 ---
 
