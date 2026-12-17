@@ -615,8 +615,8 @@ else:
                            ".classList.contains('is-flying')")),
               (True, False))
 
-        pg.wait_for_timeout(2600)      # past three seconds of nothing at all
-        check("after three seconds of stillness it takes off",
+        pg.wait_for_timeout(4600)      # past five seconds of nothing at all
+        check("after five seconds of stillness it takes off",
               pg.evaluate("document.getElementById('bot')"
                           ".classList.contains('is-flying')"), True)
 
@@ -686,7 +686,7 @@ else:
         # it does not fly off while it is being talked to
         tap(pg)
         pg.wait_for_selector(".bot__turn--bot", timeout=4000)
-        pg.wait_for_timeout(4200)
+        pg.wait_for_timeout(6200)
         # the pointer is resting on it after the click, so the hover lift is
         # in the box: a few pixels, not a flight
         near = where()
@@ -704,7 +704,7 @@ else:
         pg.wait_for_url("**/schedule.html", timeout=8000)
         pg.wait_for_timeout(700)
         at = where()
-        pg.wait_for_timeout(4300)
+        pg.wait_for_timeout(6300)      # well past the five it would need
         check("inside the application it stays where it was put",
               (where(), pg.evaluate("document.getElementById('bot')"
                                     ".classList.contains('is-flying')")),

@@ -311,7 +311,7 @@
        wrapper's left and top: coming home is then one transition back to
        nothing, and the wrapper still knows where it is parked. */
     var canFly = document.body.classList.contains("gate");
-    var IDLE = 3000;
+    var IDLE = 5000;          /* how long a page is left alone before it goes */
     var flying = false, frame = null, began = 0, idle = null;
 
     function parked() {

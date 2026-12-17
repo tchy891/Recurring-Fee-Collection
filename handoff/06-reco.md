@@ -52,7 +52,7 @@ application.
 | **The cycle turns** | 16s, always; 5s while the pointer is on the mascot; 2.6s in flight. |
 | **It blinks** | every 7s. |
 | **A shine runs down it** | a bar square to the diagonal, entering at the top corner of the head and leaving at the bottom corner of the feet, clipped to the robot's own outline. 5s cycle: parked off the corner for two thirds, then an eased glide. 2.6s on hover. Big mascot only. |
-| **It flies** | on the sign-in page only, after **3 seconds** of stillness: a long figure of eight around the screen, banking ±9°, coming home the moment the visitor touches the mouse or the keyboard. |
+| **It flies** | on the sign-in page only, after **5 seconds** of stillness: a long figure of eight around the screen, banking ±9°, coming home the moment the visitor touches the mouse or the keyboard. |
 | **Jets while flying** | a plume under each foot and a smaller one under each hand — a blurred haze, a plume in the button colour, a white core. Lit on take-off, still lit on the glide home, out the instant it lands. The foot jets flicker at 0.19s, the hand jets at 0.26s, so the four never pulse as one. |
 | **Reduced motion** | a browser set to reduce motion gets none of it: no flight, no cycle, no shine, no jets. |
 

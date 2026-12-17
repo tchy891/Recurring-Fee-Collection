@@ -192,7 +192,7 @@ browser set to reduce motion does not run it at all.
 
 A mascot stands in the corner of every screen and of the sign-in page. **Drag it
 anywhere** and it stays there, page after page. The cycle behind it turns the
-whole time, slowly; and where the **sign-in page** has been still for three
+whole time, slowly; and where the **sign-in page** has been still for five
 seconds it takes off and flies a long figure of eight round the screen, coming
 home the moment the visitor touches the mouse or the keyboard. It never does
 that inside the application, where it would be flying over somebody's work, and

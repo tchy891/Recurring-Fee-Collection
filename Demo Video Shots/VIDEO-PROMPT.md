@@ -42,7 +42,7 @@ billing calendar on its chest with the due day ringed, a gold coin on its
 antenna, and a violet arrow sweeping round it, which is the year coming round
 again. It glows. The cycle around it turns continuously. **You can drag it
 anywhere on the screen** and it stays where you put it, and on the sign-in page,
-if the page is left still for three seconds, it takes off and flies a long
+if the page is left still for five seconds, it takes off and flies a long
 figure of eight across the window, coming home the moment the visitor touches
 the mouse.
 
