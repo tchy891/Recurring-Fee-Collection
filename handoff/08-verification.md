@@ -4,7 +4,7 @@ Nothing in this project is documented as working because it looks right. Every
 rule, screen and behaviour has a check that would fail if it broke, and the
 checks are run **after a restart**, against the real application on port 8780.
 
-The 23 suites are in [checks/](checks/). They were written alongside the
+The 24 suites are in [checks/](checks/). They were written alongside the
 features and they are the fastest way to tell whether a rebuild is correct:
 point them at the rebuilt project and they will say.
 
@@ -43,6 +43,7 @@ the pack is unpacked. Screenshots are written to `handoff/checks/shots/`.
 
 | Suite | What it proves |
 | --- | --- |
+| `rules_audit.py` | **The last look.** Takes each of the nine sheets, runs the engine over every row day by day for seven years, and asks of everything it wrote whether the rules hold - restated in that file from the business, not from the engine. Then the six rules a sweep cannot see (force-post, a refusal, a product move, a cancellation, the hard block stage by stage, the plastic fee), and the reference workbook replayed on the terms it was recorded under. |
 | `coverage_audit.py` | **546 checks.** The business rules, exhaustively: due dates, coverage, waiver, VAT, activation branches, product moves, credit limit, hard block, replacement, fee-start policies, every sample sheet replayed. This is the one that says the engine is right. |
 | `reco_facts.py` | Every business claim in RECO's answers driven against the engine. If an answer says a Signature plastic fee is 250, the engine is asked. |
 | `reco_explains.py` | Scrapes the sentences the screens actually print and asks RECO about each one — 176 of them — and checks the outside scope never leaks an inside answer or a figure. |

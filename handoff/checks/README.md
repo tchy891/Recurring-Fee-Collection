@@ -50,14 +50,14 @@ Without credentials it checks what anyone with the address can see; with them
 it signs in, loads a sheet, runs the engine and confirms the account survives
 a fresh connection. It creates nothing and deletes nothing.
 
-## The 22 that run against this machine
+## The 23 that run against this machine
 
 | No browser | Browser |
 | --- | --- |
-| `coverage_audit.py` — the engine, 546 checks | `home_page.py` — the sign-in page |
-| `reco_facts.py` — RECO's claims vs the engine | `shell_bits.py` — sidebar, theme, appearance |
-| `reco_explains.py` — every printed sentence answerable | `bot_ui.py` — RECO's panel, flight, jets, shine |
-| `lost_dormant.py` — the sheet conventions | `reading.py` — the reading position |
-| `web_test.py` — every route | `ink_theme.py` — appearance and contrast |
-| `hosting.py` — the serverless story, and who may sign in publicly | `list_ui.py`, `cut_cells.py`, `scenario_lines.py`, `set_names.py`, `graphs_ui.py`, `notes_refresh.py` |
-| | `never_screens.py`, `block_screens.py`, `move_screens.py`, `credit_screens.py`, `policy_screens.py` |
+| `rules_audit.py` — every rule, every sheet | `home_page.py` — the sign-in page |
+| `coverage_audit.py` — the engine, 546 checks | `shell_bits.py` — sidebar, theme, appearance |
+| `reco_facts.py` — RECO's claims vs the engine | `bot_ui.py` — RECO's panel, flight, jets, shine, card |
+| `reco_explains.py` — every printed sentence answerable | `reading.py` — the reading position |
+| `lost_dormant.py` — the sheet conventions | `ink_theme.py` — appearance and contrast |
+| `web_test.py` — every route | `list_ui.py`, `cut_cells.py`, `scenario_lines.py`, `set_names.py`, `graphs_ui.py`, `notes_refresh.py` |
+| `hosting.py` — the serverless story, and who may sign in publicly | `never_screens.py`, `block_screens.py`, `move_screens.py`, `credit_screens.py`, `policy_screens.py` |
