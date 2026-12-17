@@ -1141,20 +1141,49 @@ body.gate{
 .bot.is-held .bot__dock{cursor:grabbing;transform:scale(1.05)}
 .bot.is-dragging .bot__dock{transition:none}
 
-/* What it is, said once, where there is room for it. */
+/* What it is for, said over its head while the pointer is on it: a card with
+   the offer, the way in, and a cross for anyone who would rather not see it
+   again. Placed by script, because the mascot can be anywhere on the page. */
 .bot__hint{
-  position:absolute;right:calc(100% + 12px);top:50%;transform:translateY(-50%) scale(.96);
-  white-space:nowrap;padding:8px 13px;border-radius:10px;
-  background:var(--surface);border:1px solid var(--line);color:var(--text-soft);
-  font-size:12.4px;font-weight:600;box-shadow:0 8px 22px var(--shadow-strong);
-  opacity:0;visibility:hidden;transition:opacity .14s ease,transform .14s ease;
+  position:fixed;z-index:71;width:252px;max-width:calc(100vw - 32px);
+  padding:14px 15px 13px;border-radius:16px;
+  background:var(--surface);border:1px solid var(--line);
+  box-shadow:0 18px 44px var(--shadow-strong),inset 0 1px 0 var(--glass-top);
+  opacity:0;visibility:hidden;transform:translateY(6px) scale(.97);
+  transform-origin:bottom right;
+  transition:opacity .16s ease,transform .16s ease,visibility .16s;
   pointer-events:none;
 }
-.bot.is-left .bot__hint{right:auto;left:calc(100% + 12px)}
-.bot__dock:hover + .bot__hint,.bot__dock:focus-visible + .bot__hint{
-  opacity:1;visibility:visible;transform:translateY(-50%) scale(1)}
+.bot.is-asked .bot__hint{
+  opacity:1;visibility:visible;transform:none;pointer-events:auto}
 .bot.is-dragging .bot__hint,.bot.is-open .bot__hint,
-.bot.is-flying .bot__hint{opacity:0;visibility:hidden}
+.bot.is-flying .bot__hint,.bot.is-homing .bot__hint{
+  opacity:0;visibility:hidden;pointer-events:none}
+
+.bot__hint-head{display:block;font-size:14px;font-weight:800;color:var(--text);
+  letter-spacing:-.1px}
+.bot__hint-say{margin:5px 0 0;font-size:12.6px;line-height:1.55;color:var(--text-soft)}
+.bot__hint-go{
+  display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:0;
+  border:0;background:none;cursor:pointer;
+  font:inherit;font-size:12.8px;font-weight:800;color:var(--fill-ink)}
+.bot__hint-go:hover{text-decoration:underline}
+.bot__hint-go:focus-visible{outline:2px solid var(--accent);outline-offset:3px;
+  border-radius:6px}
+.bot__hint-drag{display:block;margin-top:7px;font-style:normal;font-size:11.4px;
+  color:var(--muted)}
+.bot__hint-x{
+  position:absolute;top:8px;right:8px;display:inline-flex;padding:5px;border:0;
+  border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+.bot__hint-x:hover{background:var(--surface-3);color:var(--text)}
+/* the tail, pointing down at the mascot - and up when the card sits under it */
+.bot__hint::after{
+  content:"";position:absolute;width:11px;height:11px;right:26px;bottom:-6px;
+  background:var(--surface);border-right:1px solid var(--line);
+  border-bottom:1px solid var(--line);transform:rotate(45deg)}
+.bot__hint.is-under::after{bottom:auto;top:-6px;
+  border:0;border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.bot__hint.is-left::after{right:auto;left:26px}
 /* off on its round: the hover lift must not fight the flight path */
 .bot.is-flying .bot__dock:hover{transform:none}
 /* and on the way back it lets everything through to the page behind */

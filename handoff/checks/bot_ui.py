@@ -317,8 +317,10 @@ else:
 
         pg.hover("#botDock")
         pg.wait_for_timeout(350)
-        check("hovering it says what it is for",
-              "Drag to move" in pg.inner_text("#botHint"), True)
+        said = " ".join(pg.inner_text("#botHint").split())
+        check("hovering it offers a hand, and a way to take it",
+              ("Need a hand?" in said, "Ask RECO" in said,
+               "drag me anywhere" in said), (True, True, True))
 
         tap(pg)
         pg.wait_for_selector(".bot__turn--bot", timeout=4000)
@@ -474,7 +476,115 @@ else:
 
 
 print()
-print("== 7. The cycle turns, and on the sign-in page it goes for a fly")
+print("== 7. A word over its head, while the pointer is on it")
+try:
+    urllib.request.urlopen("http://127.0.0.1:8780/login.html", timeout=3).read()
+    from playwright.sync_api import sync_playwright
+except (urllib.error.URLError, OSError, ImportError) as exc:
+    print("   [skip]  %r" % (exc,))
+else:
+    SHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shots")
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        ctx = br.new_context(viewport={"width": 1280, "height": 860},
+                             reduced_motion="reduce")
+        pg = ctx.new_page()
+
+        def card():
+            """What the card is doing right now, as the page has it."""
+            seen = pg.evaluate("""() => {
+                const h = document.getElementById('botHint');
+                const d = document.getElementById('botDock');
+                const cs = getComputedStyle(h);
+                const hb = h.getBoundingClientRect(), db = d.getBoundingClientRect();
+                return {shown: cs.visibility === 'visible' && cs.opacity === '1',
+                        over: Math.round(db.top - hb.bottom),
+                        under: Math.round(hb.top - db.bottom),
+                        rightEdge: Math.round(db.right - hb.right),
+                        onscreen: hb.left >= 0 && hb.top >= 0
+                                  && hb.right <= window.innerWidth
+                                  && hb.bottom <= window.innerHeight,
+                        tailUnder: h.classList.contains('is-under'),
+                        words: h.innerText};
+            }""")
+            seen["words"] = " ".join(seen["words"].split())
+            return seen
+
+        pg.goto("http://127.0.0.1:8780/login.html")
+        pg.wait_for_timeout(700)
+        check("nothing over its head until somebody looks at it",
+              card()["shown"], False)
+
+        pg.hover("#botDock")
+        pg.wait_for_timeout(350)
+        now = card()
+        check("the pointer on the mascot brings the card up",
+              now["shown"], True)
+        check("over its head, lined up with it, and on the screen",
+              (8 <= now["over"] <= 24, abs(now["rightEdge"]) < 3, now["onscreen"]),
+              (True, True, True))
+        check("saying what it is for, and how to take it up",
+              ("Need a hand?" in now["words"], "Ask RECO" in now["words"],
+               "drag me anywhere" in now["words"]), (True, True, True))
+        pg.screenshot(path=SHOT + r"\hint-card.png")
+
+        # the pointer travels from the robot to the card: it must not vanish
+        box = pg.locator("#botHint").bounding_box()
+        pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        pg.wait_for_timeout(400)
+        check("moving onto the card keeps it there, so the offer can be taken",
+              card()["shown"], True)
+
+        pg.click("#botHintGo")
+        pg.wait_for_timeout(500)
+        check("and taking it opens the panel, with the card out of the way",
+              (pg.is_visible("#botPanel"), card()["shown"]), (True, False))
+
+        pg.click("#botClose")
+        pg.wait_for_timeout(300)
+        pg.mouse.move(400, 300)
+        pg.wait_for_timeout(300)
+        check("the pointer elsewhere leaves nothing behind", card()["shown"], False)
+
+        # dragged to the top of the page, the card goes underneath instead
+        pg.mouse.move(1180, 760)
+        pg.mouse.down()
+        pg.mouse.move(700, 40, steps=12)
+        pg.mouse.up()
+        pg.wait_for_timeout(450)
+        high = card()
+        check("with no room above it the card goes underneath, tail and all",
+              (high["shown"], 8 <= high["under"] <= 24, high["tailUnder"],
+               high["onscreen"]), (True, True, True, True))
+
+        # and a cross for anyone who would rather not see it again
+        pg.click("#botHintX")
+        pg.wait_for_timeout(300)
+        check("the cross puts it away", card()["shown"], False)
+        pg.mouse.move(400, 300)
+        pg.wait_for_timeout(250)
+        pg.hover("#botDock")
+        pg.wait_for_timeout(350)
+        check("and it stays away for the rest of the visit", card()["shown"], False)
+        check("the mascot still opens on a press", (lambda: (
+            pg.locator("#botDock").click(force=True),
+            pg.wait_for_timeout(400),
+            pg.is_visible("#botPanel"))[-1])(), True)
+
+        # a new tab is a new visit
+        other = ctx.new_page()
+        other.goto("http://127.0.0.1:8780/login.html")
+        other.wait_for_timeout(600)
+        other.hover("#botDock")
+        other.wait_for_timeout(350)
+        check("a fresh page offers it again",
+              other.evaluate("getComputedStyle(document.getElementById("
+                             "'botHint')).visibility"), "visible")
+        other.close()
+        br.close()
+
+print()
+print("== 8. The cycle turns, and on the sign-in page it goes for a fly")
 try:
     urllib.request.urlopen("http://127.0.0.1:8780/login.html", timeout=3).read()
     from playwright.sync_api import sync_playwright

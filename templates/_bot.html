@@ -16,8 +16,32 @@
           aria-label="Ask {{ bot_name }}">
     {{ mascot(76, "mascot--big") }}
   </button>
-  <span class="bot__hint" id="botHint" aria-hidden="true">Ask {{ bot_name }},
-    the {{ bot_role|lower }} guide. Drag to move.</span>
+  {# The word before the word: a card over its head saying what it is for.
+     It comes up while the pointer is on the mascot - or on the card itself,
+     so the offer can be taken up without it vanishing on the way. #}
+  <div class="bot__hint" id="botHint" role="note">
+    <button class="bot__hint-x" type="button" id="botHintX"
+            aria-label="Do not show this again">
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor"
+           stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18"/>
+      </svg>
+    </button>
+    <b class="bot__hint-head">Need a hand?</b>
+    <p class="bot__hint-say">
+      {%- if bot_scope == "inside" %}
+      I can explain a decision, a figure on a record, a scenario, or where
+      to find a screen.
+      {%- else %}
+      I can tell you what this engine does, how a fee is worked out, or what
+      a scenario covers.
+      {%- endif %}
+    </p>
+    <button class="bot__hint-go" type="button" id="botHintGo">
+      Ask {{ bot_name }} <span aria-hidden="true">&rarr;</span>
+    </button>
+    <i class="bot__hint-drag">or drag me anywhere</i>
+  </div>
 </div>
 
 <section class="bot__panel" id="botPanel" hidden
@@ -139,6 +163,87 @@
       } catch (e) { /* storage blocked: it goes back to the corner next time */ }
     }
 
+    /* ------------------------------------------- the card over its head */
+    /* What it is for, offered while the pointer is on the mascot. The card
+       itself counts as being on the mascot, so the offer can be taken up
+       instead of vanishing the moment the pointer leaves the robot. */
+
+    var hintX = document.getElementById("botHintX");
+    var hintGo = document.getElementById("botHintGo");
+    var HINT_OFF = "rfcBotHintOff";      /* "no thank you", for this tab */
+    var hintTimer = null;
+
+    function hintRefused() {
+      try { return sessionStorage.getItem(HINT_OFF) === "1"; } catch (e) { return false; }
+    }
+
+    function placeHint() {
+      /* Above the mascot and aligned with its right edge, wherever on the
+         page it has been dragged to; under it when there is no room over it,
+         and never off the side. */
+      var at = dock.getBoundingClientRect();
+      var card = hint.getBoundingClientRect();
+      var gap = 14;
+      var under = at.top - card.height - gap < 8;
+      var top = under ? at.bottom + gap : at.top - card.height - gap;
+      var left = at.right - card.width;
+      var most = window.innerWidth - card.width - 10;
+      var pushed = clamp(10, left, Math.max(10, most));
+      hint.classList.toggle("is-under", under);
+      hint.classList.toggle("is-left", pushed > left + 2);
+      hint.style.top = Math.round(clamp(8, top, window.innerHeight - card.height - 8)) + "px";
+      hint.style.left = Math.round(pushed) + "px";
+    }
+
+    function showHint() {
+      if (hintRefused() || !panel.hidden || flying || from) return;
+      window.clearTimeout(hintTimer);
+      hint.style.visibility = "hidden";
+      root.classList.add("is-asked");
+      placeHint();                       /* measured, then placed, then seen */
+      hint.style.visibility = "";
+    }
+
+    function hideHint(now) {
+      window.clearTimeout(hintTimer);
+      if (now) {
+        root.classList.remove("is-asked");
+        return;
+      }
+      /* a moment's grace, for the pointer on its way to the card */
+      hintTimer = window.setTimeout(function () {
+        root.classList.remove("is-asked");
+      }, 220);
+    }
+
+    dock.addEventListener("pointerenter", showHint);
+    dock.addEventListener("pointerleave", function () { hideHint(false); });
+    dock.addEventListener("focus", showHint);
+    dock.addEventListener("blur", function (e) {
+      /* Pressing the cross, or the way in, moves the focus off the mascot and
+         into the card: that is somebody using the card, not leaving it. Only
+         focus going somewhere else puts it away. */
+      var went = e && e.relatedTarget;
+      if (went && (hint.contains(went) || dock.contains(went))) return;
+      hideHint(false);
+    });
+    hint.addEventListener("pointerenter", function () {
+      window.clearTimeout(hintTimer);
+    });
+    hint.addEventListener("pointerleave", function () { hideHint(false); });
+
+    hintGo.addEventListener("click", function () {
+      hideHint(true);
+      if (panel.hidden) open(false);
+    });
+    hintX.addEventListener("click", function () {
+      hideHint(true);
+      try { sessionStorage.setItem(HINT_OFF, "1"); } catch (e) { /* fine */ }
+    });
+    window.addEventListener("resize", function () {
+      if (root.classList.contains("is-asked")) placeHint();
+    });
+
     /* Drag with the pointer. A press that never moves is a click, which is
        what opens the panel - so the two cannot be confused. */
     var from = null, moved = false;
@@ -162,6 +267,7 @@
         if (Math.abs(x - box.left) < 4 && Math.abs(y - box.top) < 4) return;
         moved = true;
         root.classList.add("is-dragging");
+        hideHint(true);
       }
       var at = putDock(x, y);
       keepDock(at[0], at[1]);
@@ -177,6 +283,10 @@
       }
       if (!moved) {
         if (panel.hidden) { open(false); } else { shut(); }
+      } else if (panel.hidden) {
+        /* Let go of it and the pointer is still on it: the card belongs over
+           its head again, in its new place. */
+        showHint();
       }
     }
 
@@ -235,6 +345,7 @@
       } catch (e) { /* no matchMedia: fly */ }
       flying = true;
       began = 0;
+      hideHint(true);
       root.classList.add("is-flying");
       dock.style.transition = "none";
       frame = window.requestAnimationFrame(fly);

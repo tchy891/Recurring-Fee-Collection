@@ -56,6 +56,16 @@ application.
 | **Jets while flying** | a plume under each foot and a smaller one under each hand — a blurred haze, a plume in the button colour, a white core. Lit on take-off, still lit on the glide home, out the instant it lands. The foot jets flicker at 0.19s, the hand jets at 0.26s, so the four never pulse as one. |
 | **Reduced motion** | a browser set to reduce motion gets none of it: no flight, no cycle, no shine, no jets. |
 
+**A card over its head, while the pointer is on it.** *Need a hand?*, a line
+saying what it can be asked (different outside and inside), **Ask RECO →**
+which opens the panel, *or drag me anywhere*, and a cross. It is placed by
+script because the mascot can be anywhere: above it by default, underneath
+when there is no room above, never off the side, and the tail turns with it.
+The card counts as part of the mascot - the pointer can travel onto it without
+it vanishing - and the cross puts it away for the rest of the browser session.
+It never shows while the panel is open, while the mascot is being dragged, or
+while it is in the air.
+
 It is **dragged anywhere** and stays where it is put, page after page. It
 never flies inside the application, where it would be flying over somebody's
 work. Caught in mid-air, it stays where it was caught.

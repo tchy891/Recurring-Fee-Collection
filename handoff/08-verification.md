@@ -57,7 +57,7 @@ the pack is unpacked. Screenshots are written to `handoff/checks/shots/`.
 | --- | --- |
 | `home_page.py` | The sign-in page: layout (pitch, film under it, card level with the middle), the film's frame and controls, the caption, autoplay, range streaming, sign-in, and that nothing of it leaks into the application. |
 | `shell_bits.py` | The shell: sidebar collapse, theme switch, the appearance round trip, the mascot following the accent. |
-| `bot_ui.py` | RECO: the panel, the answers, the copying, the dragging, the flight and its jets, the shine, and that it never flies inside the application. |
+| `bot_ui.py` | RECO: the panel, the answers, the copying, the dragging, the flight and its jets, the shine, the card over its head on hover, and that it never flies inside the application. |
 | `reading.py` | The reading position — an answer is scrolled to its **first** line, not the bottom of the thread — and the suggestions at the end. |
 | `ink_theme.py` | Appearance: the font colour, the KONA Sky and Console night presets, the contrast rules in both themes, the glaze on RECO, and the whole look surviving the trip from the server to the sign-in page. |
 | `list_ui.py` | The schedule and deduction tables: sorting, the notes panel, folded cells. |
