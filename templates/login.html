@@ -154,8 +154,7 @@
          public URL included, so what this box says is always true. #}
       {% if guest_user %}
         <div class="gate__guest">
-          <p class="gate__guest-head"><span class="gate__guest-tag">Demo</span>
-            New here? Sign in with the demo account.</p>
+          <p class="gate__guest-head">New here? Sign in with the demo account.</p>
           <button class="gate__guest-use" type="button" id="useGuest"
                   data-user="{{ guest_user }}" data-pass="{{ guest_pass }}">
             <span class="gate__guest-pair">
@@ -164,8 +163,6 @@
             </span>
             <span class="gate__guest-fill">Fill in</span>
           </button>
-          <p class="gate__guest-note">It opens the whole application &mdash; the
-            sample sheets, the engine and the records it writes.</p>
         </div>
         <script>
           (function () {

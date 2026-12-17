@@ -98,8 +98,9 @@ print("   the sample login is printed on the card, and it works")
 with web.app.test_client() as cl:
     page = cl.get("/login.html").get_data(as_text=True)
     name, word = auth.guest_login()
-    check("the box is there, marked as a demo",
-          ('class="gate__guest"' in page and ">Demo<" in page), True)
+    check("the box is there, and says what it is",
+          ('class="gate__guest"' in page
+           and "Sign in with the demo account" in page), True)
     check("it prints the username and the password",
           (name in page, word in page), (True, True))
     check("and signing in with exactly what it prints lands on the schedule",
