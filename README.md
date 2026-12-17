@@ -12,9 +12,10 @@ Two double-click launchers, both in the project folder.
 
 Serves on **http://localhost:8501**, bound to the loopback interface, so nothing
 outside this machine can reach it. Installs dependencies on first run and opens
-your browser. Sample sign-in `reco` / `reco@123` — the login to hand to anyone
-who wants a look round. Also `admin` / `rfc@2025` or `operator` / `fee@2025`,
-or register your own account.
+your browser. Sample sign-in `reco` / `reco@123` — the sign-in card prints it, with a
+button that fills the form in, so anyone can look round without registering.
+Also `admin` / `rfc@2025` or `operator` / `fee@2025`, or register your own
+account.
 
 ### `run_live.bat` — live public URL
 

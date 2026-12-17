@@ -15,6 +15,7 @@ import os                                                       # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 import web                                                       # noqa: E402
+from rfc import auth                                             # noqa: E402
 
 web.app.config["TESTING"] = True
 fails = []
@@ -91,6 +92,50 @@ with web.app.test_client() as cl:
           cl.post("/login.html?next=/engine.html",
                   data={"username": "admin", "password": "rfc@2025"}
                   ).headers.get("Location", "").endswith("/engine.html"), True)
+
+print()
+print("   the sample login is printed on the card, and it works")
+with web.app.test_client() as cl:
+    page = cl.get("/login.html").get_data(as_text=True)
+    name, word = auth.guest_login()
+    check("the box is there, marked as a demo",
+          ('class="gate__guest"' in page and ">Demo<" in page), True)
+    check("it prints the username and the password",
+          (name in page, word in page), (True, True))
+    check("and signing in with exactly what it prints lands on the schedule",
+          cl.post("/login.html", data={"username": name, "password": word}
+                  ).headers.get("Location", "").endswith("/schedule.html"), True)
+    check("the create-account tab does not carry it",
+          'class="gate__guest"' in cl.get("/signup.html").get_data(as_text=True), False)
+
+print()
+print("   on a public URL it is still the one login that works")
+os.environ["RFC_PUBLIC"] = "1"
+try:
+    with web.app.test_client() as cl:
+        name, word = auth.guest_login()
+        check("the guest gets in", cl.post("/login.html",
+              data={"username": name, "password": word}
+              ).headers.get("Location", "").endswith("/schedule.html"), True)
+        check("and the shipped operator login does not",
+              cl.post("/login.html", data={"username": "admin", "password": "rfc@2025"}
+                      ).status_code, 200)
+finally:
+    os.environ.pop("RFC_PUBLIC", None)
+
+print()
+print("   and RFC_NO_GUEST takes it off the page altogether")
+os.environ["RFC_NO_GUEST"] = "1"
+try:
+    with web.app.test_client() as cl:
+        page = cl.get("/login.html").get_data(as_text=True)
+        check("no box, and the password is nowhere on the page",
+              ('class="gate__guest"' in page or "reco@123" in page), False)
+        check("and the login is refused",
+              cl.post("/login.html", data={"username": "reco", "password": "reco@123"}
+                      ).status_code, 200)
+finally:
+    os.environ.pop("RFC_NO_GUEST", None)
 
 print()
 print("== 3. The film itself")

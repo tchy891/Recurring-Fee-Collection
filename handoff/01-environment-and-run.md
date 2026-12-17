@@ -93,12 +93,19 @@ bundle:
 | `data/appearance.json` | Per-account appearance preferences. |
 | `data/secret.key` | The cookie signing key, kept so a restart does not sign everybody out. |
 
-Three accounts are seeded on first run: the sample login
-**reco / reco@123** (full name *Guest User*), to hand to anyone who just
-wants to browse, and the two demo ones, **admin / rfc@2025** and
-**operator / fee@2025**. They are switched off automatically when the app
-detects it is on a public URL (`auth.is_public_mode()`), where every visitor
-has to create an account instead.
+Three accounts are seeded on first run.
+
+**reco / reco@123** (*Guest User*) is the sample login. The sign-in card
+prints it, with a button that fills the form in, so anyone can look round
+without registering. It is made wherever the app runs and accepted
+everywhere, a public URL included — a demonstration nobody can get into is
+no demonstration. `RFC_NO_GUEST=1` takes it away, page and all.
+
+**admin / rfc@2025** and **operator / fee@2025** are the operator logins.
+They are switched off automatically when the app detects it is on a public
+URL (`auth.is_public_mode()`), where every other visitor has to create an
+account instead, and `RFC_NO_DEMO_ACCOUNTS=1` stops them being created at
+all.
 
 ## Environment variables
 
@@ -108,6 +115,7 @@ has to create an account instead.
 | `RFC_SECRET_KEY` | generated | Cookie signing key. Set it on a host with more than one instance. |
 | `RFC_PUBLIC` | unset | `1` forces public mode: the page says so, and an account still on its shipped password is refused. |
 | `RFC_NO_DEMO_ACCOUNTS` | unset | `1` stops `admin` / `operator` being created at all. |
+| `RFC_NO_GUEST` | unset | `1` takes the sample login `reco` / `reco@123` away: not created, not accepted, not printed on the sign-in page. |
 | `RFC_DEMO_URL` | unset | Where the home page plays the product demo from, for a copy that does not carry the 68 MB file. |
 | `RFC_DATA_DIR` | `./data` | Where state is written when the folder beside the code is read-only. |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | unset | An Upstash-style Redis REST store, used for accounts and session state on a serverless host. Vercel's marketplace sets these. Any pair of names ending `..._REST..._URL` / `..._REST..._TOKEN` is found, whatever prefix the host chose. |

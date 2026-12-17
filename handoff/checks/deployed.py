@@ -184,16 +184,22 @@ def main():
         return ("Card Holders Fee Schedule" in body
                 or "CARD HOLDERS FEE SCHEDULE" in body)
 
-    shipped = (("admin", "rfc@2025"), ("operator", "fee@2025"),
-               ("reco", "reco@123"))
+    shipped = (("admin", "rfc@2025"), ("operator", "fee@2025"))
     opened = [name for name, word in shipped if shipped_login_works(name, word)]
+    guest_in = shipped_login_works("reco", "reco@123")
+    # The guest login is meant to work everywhere: it is printed on the
+    # sign-in page, and a demonstration nobody can get into is no use.
+    check("the guest login the page prints gets in", guest_in, True)
+    if not guest_in:
+        note("reco / reco@123 was refused. The deployment is older than the "
+             "commit that made the guest login, or RFC_NO_GUEST=1 is set.")
     on_this_machine = urllib.parse.urlparse(base).hostname in (
         "127.0.0.1", "localhost", "::1")
     if on_this_machine:
-        note("this is a laptop, not a deployment: the shipped logins are meant "
-             "to work here. %s" % ("they do." if opened else "they are off."))
+        note("this is a laptop, not a deployment: the operator logins are "
+             "meant to work here. %s" % ("they do." if opened else "they are off."))
     else:
-        check("neither shipped login gets in", opened, [])
+        check("neither operator login gets in", opened, [])
         if opened:
             note("set RFC_PUBLIC=1 and RFC_NO_DEMO_ACCOUNTS=1: %s can be signed "
                  "into by anyone with the address." % ", ".join(opened))

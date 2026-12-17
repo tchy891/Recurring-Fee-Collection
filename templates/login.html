@@ -148,6 +148,40 @@
         </label>
         <button class="btn btn--primary gate__go" type="submit">Sign in</button>
       </form>
+
+      {# The sample login, named on the page so a visitor can look round
+         without registering. rfc/auth.py creates it on every instance, a
+         public URL included, so what this box says is always true. #}
+      {% if guest_user %}
+        <div class="gate__guest">
+          <p class="gate__guest-head"><span class="gate__guest-tag">Demo</span>
+            New here? Sign in with the demo account.</p>
+          <button class="gate__guest-use" type="button" id="useGuest"
+                  data-user="{{ guest_user }}" data-pass="{{ guest_pass }}">
+            <span class="gate__guest-pair">
+              <b>Username</b> {{ guest_user }}<br>
+              <b>Password</b> {{ guest_pass }}
+            </span>
+            <span class="gate__guest-fill">Fill in</span>
+          </button>
+          <p class="gate__guest-note">It opens the whole application &mdash; the
+            sample sheets, the engine and the records it writes.</p>
+        </div>
+        <script>
+          (function () {
+            var use = document.getElementById("useGuest");
+            if (!use) return;
+            var form = document.querySelector("form.gate__form");
+            use.addEventListener("click", function () {
+              form.querySelector("[name=username]").value = use.dataset.user;
+              form.querySelector("[name=password]").value = use.dataset.pass;
+              use.classList.add("is-filled");
+              use.querySelector(".gate__guest-fill").textContent = "Filled in";
+              form.querySelector("button[type=submit]").focus();
+            });
+          }());
+        </script>
+      {% endif %}
     {% endif %}
   </section>
 

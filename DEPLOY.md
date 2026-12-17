@@ -61,6 +61,7 @@ Three more, and on anything other people can reach you want all three:
 | `RFC_PUBLIC` | `1` | Tells the app it is on a public URL. The sign-in page says so, the account page lists any login still on its shipped password, **and an account still on that password cannot sign in** — so the page's promise is kept. Change the password and the account works again |
 | `RFC_NO_DEMO_ACCOUNTS` | `1` | Stops `admin` / `operator` being created at all. With this set and no accounts, the only way in is the sign-up page |
 | `RFC_DEMO_URL` | a URL | Plays the product demo from somewhere else entirely. Not needed: the film ships in `public/`, which the host serves itself |
+| `RFC_NO_GUEST` | `1` | Takes the sample login `reco` / `reco@123` away — not created, not accepted, and the sign-in page stops printing it. Only for a deployment that is no longer a demonstration |
 
 Redeploy after adding them.
 
@@ -77,10 +78,17 @@ To play it from somewhere else — a bucket, a Blob store, another CDN — set
 
 ### 5. Sign in
 
-`https://<your-project>.vercel.app/login.html`. With the two flags above
-there are no accounts at all to begin with: open **Create account** and
-register the first one. Without them, `reco` / `reco@123`,
-`admin` / `rfc@2025` or `operator` / `fee@2025`.
+`https://<your-project>.vercel.app/login.html`. The sign-in card prints the
+sample login — **`reco` / `reco@123`, shown as *Guest User*** — and a button
+that fills it in, so a visitor can look round without registering. That one
+login is made on every instance and accepted everywhere, `RFC_PUBLIC` and
+`RFC_NO_DEMO_ACCOUNTS` notwithstanding: an application nobody can get into
+cannot be demonstrated. `RFC_NO_GUEST=1` takes it away when the deployment
+stops being a demonstration.
+
+`admin` / `rfc@2025` and `operator` / `fee@2025` are the other story: with
+the two flags above they are never created and never accepted, so the only
+other way in is **Create account**.
 
 ---
 

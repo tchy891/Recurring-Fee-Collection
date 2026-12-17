@@ -103,6 +103,14 @@ so there is no flash of the wrong theme.
   a 14px radius, a 1px rule and a shadow — the API Console's frame, rule for
   rule. Nothing custom is bolted on. It pauses when the tab is hidden.
 - A copy without the film draws a note where the player would be.
+- Under the **Sign in** button, and only there, `.gate__guest` prints the
+  sample login: a **Demo** chip, the username and the password in the mono
+  face, and a **Fill in** button that puts them in the two fields and moves
+  the focus to **Sign in**. Dashed border, so it reads as a note about the
+  page rather than another field. It is drawn only when `auth.guest_login()`
+  gives a username, so the page never advertises a login that is switched
+  off. The chip and the border take the **button** colour, the writing the
+  theme's ink, as below.
 
 **The colour pattern on this page follows the API Console exactly**, and this
 is easy to get wrong: only the **second line of the headline** and the **three

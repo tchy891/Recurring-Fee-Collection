@@ -1091,8 +1091,10 @@ def login_page():
             target = request.args.get("next") or url_for("schedule_page")
             return redirect(target)
         flash(result.message, "error")
+    guest_user, guest_pass = auth.guest_login()
     return render_template("login.html", tab="signin",
                            demo_src=demo_video_src(),
+                           guest_user=guest_user, guest_pass=guest_pass,
                            stale_accounts=auth.seeded_accounts() if auth.is_public_mode() else [])
 
 
@@ -2345,8 +2347,10 @@ def main() -> None:
     print("  Annual Fee Recurring Engine")
     print(banner)
     print(f"  Open:  http://127.0.0.1:{PORT}/login.html")
+    guest_user, guest_pass = auth.guest_login()
+    if guest_user:
+        print(f"  Guest: {guest_user} / {guest_pass}   - the sample login, on the page")
     if auth.demo_accounts_allowed():
-        print("  Guest: reco / reco@123   - the sample login, for a look round")
         print("  Demo:  admin / rfc@2025   or   operator / fee@2025")
     print("  Stop:  Ctrl+C")
     print(banner, flush=True)

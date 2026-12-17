@@ -122,7 +122,10 @@ from rfc import auth, kv, runtime, sessions                  # noqa: E402
 check("the host finds an app to serve", wsgi.app.__class__.__name__, "Flask")
 check("it is the very app web.py serves", wsgi.app is wsgi.main.__globals__["app"], True)
 check("the demo accounts exist without main() being called",
-      sorted(set(auth.seeded_accounts())), ["admin", "operator", "reco"])
+      sorted(set(auth.seeded_accounts())), ["admin", "operator"])
+check("and so does the guest login the sign-in page prints",
+      (auth.guest_login(), auth.authenticate("reco", "reco@123").full_name),
+      (("reco", "reco@123"), "Guest User"))
 
 def _demo_allowed_with_flag():
     """Is seeding still on with the flag that turns it off?"""
@@ -197,9 +200,12 @@ try:
     refused = auth.authenticate("admin", "rfc@2025")
     check("on a public URL they are refused, as the page says they are",
           (refused.ok, "switched off" in refused.message), (False, True))
-    check("and so are the other two",
-          (auth.authenticate("operator", "fee@2025").ok,
-           auth.authenticate("reco", "reco@123").ok), (False, False))
+    check("and so is the other one",
+          auth.authenticate("operator", "fee@2025").ok, False)
+    check("the guest login is not: it is the one way in on a public URL",
+          auth.authenticate("reco", "reco@123").ok, True)
+    check("and it is not named as an account still on a shipped password",
+          "reco" in auth.seeded_accounts(), False)
     check("a wrong password is still just a wrong password",
           auth.authenticate("admin", "not-the-password").message,
           "Those credentials were not recognised.")
@@ -208,7 +214,7 @@ finally:
 check("off a public URL they work again, unchanged",
       auth.authenticate("admin", "rfc@2025").ok, True)
 check("and the page knows which accounts are still on the shipped password",
-      sorted(set(auth.seeded_accounts())), ["admin", "operator", "reco"])
+      sorted(set(auth.seeded_accounts())), ["admin", "operator"])
 check("RFC_NO_DEMO_ACCOUNTS stops them being made in the first place",
       (auth.demo_accounts_allowed(),
        _demo_allowed_with_flag()), (True, False))
@@ -240,7 +246,8 @@ import web
 from rfc import auth, runtime, sessions
 said = {"state_dir": runtime.state_dir(), "backend": web.SESSION_STORE.name,
         "users": auth.user_file(), "serverless": runtime.on_serverless(),
-        "accounts": sorted(set(auth.seeded_accounts()))}
+        "accounts": sorted(set(auth.seeded_accounts())),
+        "guest": auth.authenticate(*auth.guest_login()).full_name}
 with web.app.test_client() as cl:
     r = cl.post("/login.html", data={"username": "admin", "password": "rfc@2025"},
                 follow_redirects=True)
@@ -281,7 +288,9 @@ check("it writes to the temporary folder, not the deployment",
 check("the state store is the one that survives an instance",
       first.get("backend"), "files")
 check("the demo accounts are seeded there", first.get("accounts"),
-      ["admin", "operator", "reco"])
+      ["admin", "operator"])
+check("and the guest login with them, on an instance of its own",
+      first.get("guest"), "Guest User")
 check("a user can sign in", first.get("signed_in"), True)
 check("load a sheet and run the engine", first.get("ran"), True)
 

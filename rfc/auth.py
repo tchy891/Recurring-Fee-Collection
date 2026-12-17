@@ -38,11 +38,17 @@ ITERATIONS = 200_000
 MIN_PASSWORD = 8
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
 
-# Created on first run so the app is usable immediately.
+# Created on first run so the app is usable immediately. These two carry
+# the rights of a real operator, so a public URL turns them off.
 SEED_ACCOUNTS = [("admin", "rfc@2025", "Administrator"),
-                 ("operator", "fee@2025", "Fee Operator"),
-                 # the sample login to hand to anyone who just wants a look
-                 ("reco", "reco@123", "Guest User")]
+                 ("operator", "fee@2025", "Fee Operator")]
+
+# The sample login, printed on the sign-in page for anyone who only wants a
+# look round. It is deliberately not a secret, and unlike the two above it is
+# created and accepted everywhere, a public URL included: an application
+# nobody can get into cannot be demonstrated. Every instance makes it again,
+# so it survives a serverless host recycling the one that answered last.
+GUEST_ACCOUNT = ("reco", "reco@123", "Guest User")
 
 
 @dataclass
@@ -106,37 +112,78 @@ def demo_accounts_allowed() -> bool:
     return os.environ.get("RFC_NO_DEMO_ACCOUNTS") != "1"
 
 
+def guest_allowed() -> bool:
+    """RFC_NO_GUEST=1 takes the sample login away, page and all."""
+    return os.environ.get("RFC_NO_GUEST") != "1"
+
+
 def is_public_mode() -> bool:
     """True when the app is being served on a public URL."""
     return os.environ.get("RFC_PUBLIC") == "1"
 
 
 def seeded_accounts() -> list:
-    """Accounts still sitting on their shipped demo password."""
-    return sorted(n for n, r in _load().items() if r.get("seeded"))
+    """Accounts still sitting on their shipped demo password.
+
+    The guest login is left out: its password is printed on the sign-in page
+    on purpose, so naming it as a thing to fix would be noise.
+    """
+    return sorted(n for n, r in _load().items()
+                  if r.get("seeded") and not r.get("guest"))
+
+
+def guest_login() -> tuple:
+    """The sample username and password, for the page to show.
+
+    ("", "") where the sample login is switched off, so the page says
+    nothing about a login that would be refused.
+    """
+    if not guest_allowed():
+        return "", ""
+    return GUEST_ACCOUNT[0], GUEST_ACCOUNT[1]
+
+
+def _add(users: dict, username: str, password: str, full_name: str,
+         guest: bool = False) -> bool:
+    """Put one shipped account in, if it is not there already."""
+    if username in users:
+        return False
+    salt = secrets.token_bytes(16)
+    users[username] = {
+        "full_name": full_name,
+        "salt": salt.hex(),
+        "hash": _hash(password, salt),
+        "created": datetime.now().isoformat(timespec="seconds"),
+        "seeded": True,
+    }
+    if guest:
+        users[username]["guest"] = True
+    return True
 
 
 def ensure_seed_accounts() -> None:
-    """Create the shipped accounts the first time the app runs."""
-    if not demo_accounts_allowed():
-        return
+    """Create the shipped accounts the first time the app runs.
+
+    The guest login is made wherever the app runs. The two operator logins
+    are made unless RFC_NO_DEMO_ACCOUNTS says not to.
+    """
     users = _load()
     # Where the host keeps a store and the store is empty, whatever this
     # instance already has is written into it: the accounts that shipped with
     # the deployment, or the ones seeded just below. Every later instance
     # reads them from there instead of starting again.
     changed = bool(kv.available() and not kv.get(USERS_KEY) and users)
-    for username, password, full_name in SEED_ACCOUNTS:
-        if username not in users:
-            salt = secrets.token_bytes(16)
-            users[username] = {
-                "full_name": full_name,
-                "salt": salt.hex(),
-                "hash": _hash(password, salt),
-                "created": datetime.now().isoformat(timespec="seconds"),
-                "seeded": True,
-            }
-            changed = True
+    if guest_allowed():
+        changed |= _add(users, GUEST_ACCOUNT[0], GUEST_ACCOUNT[1], GUEST_ACCOUNT[2],
+                        guest=True)
+    # one made by an older copy of this file, before the mark existed
+    held = users.get(GUEST_ACCOUNT[0])
+    if held is not None and held.get("seeded") and not held.get("guest"):
+        held["guest"] = True
+        changed = True
+    if demo_accounts_allowed():
+        for username, password, full_name in SEED_ACCOUNTS:
+            changed |= _add(users, username, password, full_name)
     if changed:
         _save(users)
 
@@ -213,7 +260,10 @@ def authenticate(username: str, password: str) -> AuthResult:
         # application. An account that is still on the password it shipped
         # with cannot sign in there; changing the password clears the mark and
         # the account works again.
-        if is_public_mode() and record.get("seeded"):
+        if record.get("guest") and not guest_allowed():
+            return AuthResult(False, "The sample login is switched off on this "
+                                     "instance. Create an account instead.")
+        if is_public_mode() and record.get("seeded") and not record.get("guest"):
             return AuthResult(False, "The shared demo logins are switched off on "
                                      "this instance. Create an account instead.")
         return AuthResult(True, "Signed in.", username, record.get("full_name", username))
